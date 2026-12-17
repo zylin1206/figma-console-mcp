@@ -21,7 +21,7 @@ jest.setTimeout(10000);
 function connectClient(
   server: FigmaWebSocketServer,
   port: number,
-  fileInfo?: { fileKey: string; fileName: string; currentPage?: string; pluginVersion?: string }
+  fileInfo?: { fileKey: string; fileName: string; currentPage?: string; pluginVersion?: string; selection?: object }
 ): Promise<WebSocket> {
   const info = fileInfo || { fileKey: 'test-file-key', fileName: 'Test File', currentPage: 'Page 1' };
   return new Promise((resolve, reject) => {
@@ -276,6 +276,32 @@ describe('FigmaWebSocketServer', () => {
       ).rejects.toThrow('Variable not found');
     });
 
+    // The plugin UI's wrappers resolve a plugin-side failure as a RESULT of
+    // { success: false, error } — it must still reject, or tools report
+    // success for writes Figma refused.
+    test('rejects a { success: false } result, but not for EXECUTE_CODE', async () => {
+      server = new FigmaWebSocketServer({ port: TEST_PORT });
+      await server.start();
+
+      const client = await connectClient(server, TEST_PORT);
+      clients.push(client);
+
+      client.on('message', (data: Buffer) => {
+        const msg = JSON.parse(data.toString());
+        if (msg.id) {
+          client.send(JSON.stringify({ id: msg.id, result: { success: false, error: 'mode with id 7874:0 not defined for variable' } }));
+        }
+      });
+
+      await expect(
+        server.sendCommand('UPDATE_VARIABLE', { variableId: 'v', modeId: '7874:0', value: 1 })
+      ).rejects.toThrow('mode with id 7874:0 not defined');
+      await expect(server.sendCommand('EXECUTE_CODE', { code: 'x' })).resolves.toEqual({
+        success: false,
+        error: 'mode with id 7874:0 not defined for variable',
+      });
+    });
+
     test('rejects when no client connected', async () => {
       server = new FigmaWebSocketServer({ port: TEST_PORT });
       await server.start();
@@ -296,6 +322,99 @@ describe('FigmaWebSocketServer', () => {
       await expect(
         server.sendCommand('EXECUTE_CODE', { code: 'test' }, 200)
       ).rejects.toThrow('timed out');
+    });
+
+    describe('plugin still busy after a timeout (#94)', () => {
+      /** A plugin stuck on one request: it holds every message until release(). */
+      function stuckPlugin(client: WebSocket) {
+        const held: any[] = [];
+        client.on('message', (data: Buffer) => {
+          const msg = JSON.parse(data.toString());
+          if (msg.id && msg.method) held.push(msg);
+        });
+        return {
+          held,
+          release() {
+            for (const msg of held.splice(0)) {
+              client.send(JSON.stringify({ id: msg.id, result: { done: msg.method } }));
+            }
+          },
+        };
+      }
+
+      test('a single timeout does not block the next command', async () => {
+        server = new FigmaWebSocketServer({ port: TEST_PORT });
+        await server.start();
+        const client = await connectClient(server, TEST_PORT);
+        clients.push(client);
+        const plugin = stuckPlugin(client);
+
+        await expect(server.sendCommand('EXECUTE_CODE', { code: 'loop' }, 100))
+          .rejects.toThrow(/timed out after 100ms\. The script may still be running/);
+        // The next command is still sent (the plugin may just have been slow).
+        const next = server.sendCommand('UPDATE_VARIABLE', {}, 100);
+        await expect(next).rejects.toThrow('timed out');
+        expect(plugin.held.map((m) => m.method)).toEqual(['EXECUTE_CODE', 'UPDATE_VARIABLE']);
+      });
+
+      test('a second timeout behind the first fails later commands fast', async () => {
+        server = new FigmaWebSocketServer({ port: TEST_PORT });
+        await server.start();
+        const client = await connectClient(server, TEST_PORT);
+        clients.push(client);
+        const plugin = stuckPlugin(client);
+
+        await expect(server.sendCommand('EXECUTE_CODE', { code: 'loop' }, 100)).rejects.toThrow('timed out');
+        await expect(server.sendCommand('GET_SELECTION', {}, 100))
+          .rejects.toThrow(/still busy with an earlier EXECUTE_CODE/);
+
+        const started = Date.now();
+        await expect(server.sendCommand('UPDATE_VARIABLE', {}, 5000))
+          .rejects.toThrow(/still busy with EXECUTE_CODE, sent \d+s ago, so UPDATE_VARIABLE was not sent/);
+        expect(Date.now() - started).toBeLessThan(500);
+        // The fail-fast command never reached the plugin.
+        expect(plugin.held.map((m) => m.method)).toEqual(['EXECUTE_CODE', 'GET_SELECTION']);
+      });
+
+      test('a late reply from the plugin clears the busy state', async () => {
+        server = new FigmaWebSocketServer({ port: TEST_PORT });
+        await server.start();
+        const client = await connectClient(server, TEST_PORT);
+        clients.push(client);
+        const plugin = stuckPlugin(client);
+
+        await expect(server.sendCommand('EXECUTE_CODE', { code: 'loop' }, 100)).rejects.toThrow('timed out');
+        await expect(server.sendCommand('GET_SELECTION', {}, 100)).rejects.toThrow('still busy');
+
+        // The long script finishes: both held replies arrive late.
+        plugin.release();
+        await new Promise((r) => setTimeout(r, 100));
+
+        const answered = server.sendCommand('UPDATE_VARIABLE', {}, 2000);
+        await new Promise((r) => setTimeout(r, 50));
+        plugin.release();
+        await expect(answered).resolves.toEqual({ done: 'UPDATE_VARIABLE' });
+      });
+
+      test('reopening the plugin clears the busy state', async () => {
+        server = new FigmaWebSocketServer({ port: TEST_PORT });
+        await server.start();
+        const client = await connectClient(server, TEST_PORT);
+        clients.push(client);
+        stuckPlugin(client);
+
+        await expect(server.sendCommand('EXECUTE_CODE', { code: 'loop' }, 100)).rejects.toThrow('timed out');
+        await expect(server.sendCommand('GET_SELECTION', {}, 100)).rejects.toThrow('still busy');
+
+        // Same file reconnects on a new socket (plugin closed and reopened).
+        const reopened = await connectClient(server, TEST_PORT);
+        clients.push(reopened);
+        reopened.on('message', (data: Buffer) => {
+          const msg = JSON.parse(data.toString());
+          if (msg.id && msg.method) reopened.send(JSON.stringify({ id: msg.id, result: 'ok' }));
+        });
+        await expect(server.sendCommand('UPDATE_VARIABLE', {}, 2000)).resolves.toBe('ok');
+      });
     });
 
     test('emits pluginMessage for unsolicited data', async () => {
@@ -407,26 +526,87 @@ describe('FigmaWebSocketServer', () => {
       expect(server.isTargetLocked()).toBe(false);
     });
 
-    test('locked file disconnecting releases the lock and falls back', async () => {
+    // Found live: when a pinned file's plugin closed, the pin was released and commands
+    // went to whichever file was still connected, so edits meant for one file landed in another.
+    test('locked file disconnecting holds the pin: commands are refused, not sent to another file', async () => {
       server = new FigmaWebSocketServer({ port: TEST_PORT });
       await server.start();
       const a = await connectClient(server, TEST_PORT, fileA);
       const b = await connectClient(server, TEST_PORT, fileB);
       clients.push(a, b);
+      let bGotCommand = false;
+      b.on('message', (d: Buffer) => { if (JSON.parse(d.toString()).method) bGotCommand = true; });
 
       expect(server.setActiveFile('file-a', true)).toBe(true);
-      expect(server.isTargetLocked()).toBe(true);
-
-      // Pinned file A drops. After the grace period the lock must release and
-      // the active target must fall back to the still-connected file B, rather
-      // than stranding every command against the dead connection.
       const disconnected = new Promise<void>((r) => server.once('fileDisconnected', () => r()));
       await closeClient(a);
       await disconnected;
 
-      expect(server.isTargetLocked()).toBe(false);
-      expect(server.getActiveFileKey()).toBe('file-b');
+      expect(server.getActiveFileKey()).toBeNull();
+      expect(server.getHeldPin()).toEqual({ fileKey: 'file-a', fileName: fileA.fileName });
+      await expect(server.sendCommand('EXECUTE_CODE', { code: 'return 1' }, 500)).rejects.toThrow(/pinned file .*file-a.* isn't connected/);
+      expect(bGotCommand).toBe(false);
+
+      // User activity in B doesn't take over while the pin is held.
+      b.send(JSON.stringify({ type: 'SELECTION_CHANGE', data: { nodes: [], count: 0, page: 'Page 1' } }));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(server.getActiveFileKey()).toBeNull();
+
+      // An explicit fileKey still reaches B.
+      b.on('message', (d: Buffer) => { const m = JSON.parse(d.toString()); if (m.id && m.method) b.send(JSON.stringify({ id: m.id, result: { ok: true } })); });
+      await expect(server.sendCommand('EXECUTE_CODE', {}, 1000, 'file-b')).resolves.toEqual({ ok: true });
     }, 10000);
+
+    test('a held pin is restored when its file reconnects', async () => {
+      server = new FigmaWebSocketServer({ port: TEST_PORT });
+      await server.start();
+      const a = await connectClient(server, TEST_PORT, fileA);
+      const b = await connectClient(server, TEST_PORT, fileB);
+      clients.push(a, b);
+      expect(server.setActiveFile('file-a', true)).toBe(true);
+      const disconnected = new Promise<void>((r) => server.once('fileDisconnected', () => r()));
+      await closeClient(a);
+      await disconnected;
+
+      const a2 = await connectClient(server, TEST_PORT, fileA);
+      clients.push(a2);
+      expect(server.getHeldPin()).toBeNull();
+      expect(server.getActiveFileKey()).toBe('file-a');
+      expect(server.isTargetLocked()).toBe(true);
+    }, 10000);
+
+    test('switching files or unlocking clears a held pin', async () => {
+      server = new FigmaWebSocketServer({ port: TEST_PORT });
+      await server.start();
+      const b = await connectClient(server, TEST_PORT, fileB);
+      clients.push(b);
+
+      server.holdPin('file-a', null);
+      expect(server.getActiveFileKey()).toBeNull();
+      expect(server.setActiveFile('file-b')).toBe(true);
+      expect(server.getHeldPin()).toBeNull();
+      expect(server.getActiveFileKey()).toBe('file-b');
+
+      server.holdPin('file-a', null);
+      server.unlockTarget();
+      expect(server.getHeldPin()).toBeNull();
+      expect(server.getActiveFileKey()).toBe('file-b');
+      expect(server.isTargetLocked()).toBe(false);
+    });
+
+    test('pinning a file that is not open yet pins it when it connects, and holds commands until then', async () => {
+      server = new FigmaWebSocketServer({ port: TEST_PORT });
+      await server.start();
+      const b = await connectClient(server, TEST_PORT, fileB);
+      clients.push(b);
+      server.holdPin('file-a', null);
+      await expect(server.sendCommand('EXECUTE_CODE', {}, 500)).rejects.toThrow(/isn't connected/);
+
+      const a = await connectClient(server, TEST_PORT, fileA);
+      clients.push(a);
+      expect(server.getActiveFileKey()).toBe('file-a');
+      expect(server.isTargetLocked()).toBe(true);
+    });
 
     test('locked file reconnecting within grace keeps the pin', async () => {
       server = new FigmaWebSocketServer({ port: TEST_PORT });
@@ -1332,6 +1512,81 @@ describe('Selection change tracking', () => {
     const current = server.getCurrentSelection();
     expect(current!.nodes[0].name).toBe('New');
     expect(current!.page).toBe('Page 2');
+  });
+
+  // Issue #156: a selection made before the plugin connected must be known
+  // without waiting for the next SELECTION_CHANGE.
+  it('should store the selection snapshot sent in FILE_INFO', async () => {
+    const snapshot = {
+      nodes: [{ id: '3:9142', name: 'Board 1', type: 'FRAME', width: 1680, height: 3595 }],
+      count: 1,
+      page: 'Reference',
+      timestamp: Date.now(),
+    };
+
+    const other = await connectClient(server, port, {
+      fileKey: 'snapshot-file',
+      fileName: 'Snapshot File',
+      currentPage: 'Reference',
+      selection: snapshot,
+    });
+
+    try {
+      const sel = server.getCurrentSelection();
+      expect(sel).toEqual(snapshot);
+    } finally {
+      await closeClient(other);
+    }
+  });
+
+  it('should replace a stale selection with the FILE_INFO snapshot on reconnect', async () => {
+    const stale = {
+      nodes: [{ id: '1:1', name: 'Old', type: 'FRAME', width: 50, height: 50 }],
+      count: 1,
+      page: 'Page 1',
+      timestamp: Date.now(),
+    };
+    const eventPromise = new Promise<void>((resolve) =>
+      server.once('selectionChange', () => resolve())
+    );
+    client.send(JSON.stringify({ type: 'SELECTION_CHANGE', data: stale }));
+    await eventPromise;
+
+    const fresh = { nodes: [], count: 0, page: 'Page 1', timestamp: Date.now() + 100 };
+    const reconnected = await connectClient(server, port, {
+      fileKey: 'test-file-key',
+      fileName: 'Test File',
+      currentPage: 'Page 1',
+      selection: fresh,
+    });
+
+    try {
+      expect(server.getCurrentSelection()).toEqual(fresh);
+    } finally {
+      await closeClient(reconnected);
+    }
+  });
+
+  it('should keep the previous selection when FILE_INFO has no snapshot (older plugin)', async () => {
+    const previous = {
+      nodes: [{ id: '1:1', name: 'Kept', type: 'FRAME', width: 50, height: 50 }],
+      count: 1,
+      page: 'Page 1',
+      timestamp: Date.now(),
+    };
+    const eventPromise = new Promise<void>((resolve) =>
+      server.once('selectionChange', () => resolve())
+    );
+    client.send(JSON.stringify({ type: 'SELECTION_CHANGE', data: previous }));
+    await eventPromise;
+
+    const reconnected = await connectClient(server, port);
+
+    try {
+      expect(server.getCurrentSelection()).toEqual(previous);
+    } finally {
+      await closeClient(reconnected);
+    }
   });
 });
 

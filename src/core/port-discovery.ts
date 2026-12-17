@@ -6,9 +6,10 @@
  * (e.g., Claude Desktop Chat tab vs Code tab), the server automatically tries
  * the next port in a fixed range (9223-9232).
  *
- * Port advertisement files are written to /tmp so the Figma plugin can discover
- * which port to connect to. Each instance writes its own file with PID for
- * stale-file detection.
+ * Each instance writes a port advertisement file with its PID, so the other
+ * instances on the machine can tell a live server from a stale one. The files
+ * live in one folder under the user's home (see resolvePortDirs), with a copy
+ * in the temp folders that servers up to 2.5.1 use.
  *
  * Zombie process detection:
  *   Active servers refresh their port file every 30s (heartbeat).
@@ -24,15 +25,15 @@
  *   calls freeze while lsof/ps/curl run).
  *
  * Data flow:
- *   Server binds port → writes /tmp/figma-console-mcp-{port}.json
+ *   Server binds port → writes ~/.figma-console-mcp/ports/figma-console-mcp-{port}.json
  *   Server heartbeat → refreshes lastSeen every 30s
  *   Plugin scans ports 9223-9232 → connects to first responding server
  *   External tools read port files for discovery
  */
 
-import { writeFileSync, readFileSync, unlinkSync, existsSync, readdirSync, renameSync } from 'fs';
-import { join } from 'path';
-import { tmpdir, devNull } from 'os';
+import { writeFileSync, readFileSync, unlinkSync, existsSync, readdirSync, renameSync, mkdirSync, statSync } from 'fs';
+import { dirname, join } from 'path';
+import { tmpdir, homedir, devNull } from 'os';
 import { execFile, execFileSync } from 'child_process';
 import { promisify } from 'util';
 import { createChildLogger } from './logger.js';
@@ -47,11 +48,109 @@ export const DEFAULT_WS_PORT = 9223;
 /** Number of ports in the fallback range (9223-9232 = 10 ports) */
 export const PORT_RANGE_SIZE = 10;
 
-/** Prefix for port advertisement files in /tmp */
+/** Prefix for port advertisement files */
 const PORT_FILE_PREFIX = 'figma-console-mcp-';
 
-/** Directory for port advertisement files */
-const PORT_FILE_DIR = tmpdir();
+/**
+ * Where servers advertise.
+ *
+ * `primary` is ONE folder for every server of this user. It used to be
+ * os.tmpdir(), which follows each process's TMPDIR, and MCP clients start
+ * servers both with and without it: on one machine two servers wrote to /tmp
+ * and five to the per-user temp folder, and neither group saw the other. To
+ * the orphan reaper the other group's servers were port holders with no
+ * advertisement, and `otherInstances` listed half the machine.
+ *
+ * `legacy` are those temp folders. Servers up to 2.5.1 write and look only
+ * there, so for one more release every server also keeps a copy of its file
+ * in them (an older server must still find us, or its reaper takes us for an
+ * orphan) and reads the files it finds there.
+ */
+let portDirs: { primary: string; legacy: string[] } | null = null;
+
+function resolvePortDirs(): { primary: string; legacy: string[] } {
+  if (portDirs) return portDirs;
+  let primary: string;
+  try {
+    primary = join(homedir(), '.figma-console-mcp', 'ports');
+  } catch {
+    primary = tmpdir(); // no home folder (some containers): the temp folder, as before
+  }
+  const legacy = new Set<string>([tmpdir()]);
+  if (process.platform !== 'win32') legacy.add('/tmp');
+  if (process.platform === 'darwin') {
+    // The per-user temp folder, which a server started without TMPDIR cannot
+    // learn from its environment. Once per process, on the startup path.
+    try {
+      const dir = execFileSync('getconf', ['DARWIN_USER_TEMP_DIR'], {
+        encoding: 'utf-8',
+        timeout: 1000,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim().replace(/\/+$/, '');
+      if (dir) legacy.add(dir);
+    } catch { /* best-effort: the folders above still apply */ }
+  }
+  legacy.delete(primary);
+  portDirs = { primary, legacy: [...legacy] };
+  return portDirs;
+}
+
+/**
+ * For tests: advertise in private folders instead of this user's real ones,
+ * where the servers running on the machine keep theirs. `null` goes back to
+ * the real folders.
+ */
+export function setPortFileDirs(dirs: { primary: string; legacy?: string[] } | null): void {
+  portDirs = dirs ? { primary: dirs.primary, legacy: dirs.legacy ?? [] } : null;
+}
+
+/** The folders port files are written to and read from. */
+export function getPortFileDirs(): { primary: string; legacy: string[] } {
+  const { primary, legacy } = resolvePortDirs();
+  return { primary, legacy: [...legacy] };
+}
+
+const portFileName = (port: number): string => `${PORT_FILE_PREFIX}${port}.json`;
+
+/** The copies of a port file that older servers read. */
+function legacyPortFilePaths(port: number): string[] {
+  return resolvePortDirs().legacy.map((dir) => join(dir, portFileName(port)));
+}
+
+/** A port number's file and its copies, the shared folder first. */
+function portFilePaths(port: number): string[] {
+  return [getPortFilePath(port), ...legacyPortFilePaths(port)];
+}
+
+/**
+ * Whether a port file is this user's. A port file names a pid, and the
+ * cleanup passes may terminate that pid. /tmp is shared with the other users
+ * of the machine, so a file there that someone else wrote is never read.
+ */
+function isOwnPortFile(filePath: string): boolean {
+  if (typeof process.getuid !== 'function') return true; // Windows: the temp folder is per user
+  try {
+    return statSync(filePath).uid === process.getuid();
+  } catch {
+    return false;
+  }
+}
+
+/** Every port file of this user on the machine, the shared folder first. */
+function listPortFiles(): string[] {
+  const { primary, legacy } = resolvePortDirs();
+  const paths: string[] = [];
+  for (const dir of [primary, ...legacy]) {
+    try {
+      for (const file of readdirSync(dir)) {
+        if (!file.startsWith(PORT_FILE_PREFIX) || !file.endsWith('.json')) continue;
+        const filePath = join(dir, file);
+        if (isOwnPortFile(filePath)) paths.push(filePath);
+      }
+    } catch { /* a folder that does not exist or cannot be read holds no files */ }
+  }
+  return paths;
+}
 
 /** Maximum age before a port file without heartbeat is considered stale (4 hours) */
 export const MAX_PORT_FILE_AGE_MS = 4 * 60 * 60 * 1000;
@@ -86,6 +185,39 @@ export interface PortFileData {
   startedAt: string;
   /** Updated by heartbeat every 30s. Missing in port files from pre-v1.12 instances. */
   lastSeen?: string;
+  /** Last time this server handled a tool call. Missing until the first call, and in pre-v1.42.1 files. */
+  lastToolCall?: string;
+  /** Streamable HTTP MCP endpoint, when FIGMA_MCP_HTTP_PORT is set (v1.44.0+). */
+  mcpHttpUrl?: string;
+}
+
+/** When this process last handled a tool call; written to its port file by the heartbeat. */
+let lastToolCallAt: string | undefined;
+
+/** This process's HTTP MCP endpoint, advertised in its port file. */
+let mcpHttpUrl: string | undefined;
+
+/** Record (or clear) this server's HTTP MCP endpoint and write it to its port file now. */
+export function setAdvertisedMcpHttpUrl(url: string | undefined): void {
+  mcpHttpUrl = url;
+  for (const port of advertised.keys()) refreshPortAdvertisement(port);
+}
+
+let lastToolCallWrite = 0;
+/** Write-through at most this often; the 30s heartbeat covers the rest. */
+const TOOL_CALL_WRITE_INTERVAL_MS = 10_000;
+
+/**
+ * Record that this server just handled a tool call (see evictOldestInstance).
+ * Written to the port file right away (throttled), so a server in use never
+ * looks idle to a sibling deciding whom to evict.
+ */
+export function noteToolCall(): void {
+  lastToolCallAt = new Date().toISOString();
+  const now = Date.now();
+  if (now - lastToolCallWrite < TOOL_CALL_WRITE_INTERVAL_MS) return;
+  lastToolCallWrite = now;
+  for (const port of advertised.keys()) refreshPortAdvertisement(port);
 }
 
 /**
@@ -109,30 +241,69 @@ export function getPortRange(preferredPort: number = DEFAULT_WS_PORT): number[] 
  * Get the file path for a port advertisement file.
  */
 export function getPortFilePath(port: number): string {
-  return join(PORT_FILE_DIR, `${PORT_FILE_PREFIX}${port}.json`);
+  return join(resolvePortDirs().primary, portFileName(port));
 }
 
 /**
  * Write a port advertisement file so clients can discover this server instance.
  * Includes PID for stale-file detection and lastSeen for heartbeat tracking.
+ * Call it when the port is bound: it sets the start time.
  */
 export function advertisePort(port: number, host: string = 'localhost'): void {
-  const now = new Date().toISOString();
+  advertised.set(port, { host, startedAt: new Date().toISOString() });
+  writeAdvertisement(port);
+}
+
+/**
+ * Write this process's file for a port it advertised, with the start time and
+ * host of the first advertisement. The self-healing heartbeat goes through
+ * here: it used to call advertisePort, which stamped the current time as
+ * startedAt and 'localhost' as host, so a server whose file had been removed
+ * looked freshly started to `otherInstances` and to the eviction age check.
+ */
+function writeAdvertisement(port: number): void {
+  const own = advertised.get(port);
+  if (!own) return;
   const data: PortFileData = {
     port,
     pid: process.pid,
-    host,
-    startedAt: now,
-    lastSeen: now,
+    host: own.host,
+    startedAt: own.startedAt,
+    lastSeen: new Date().toISOString(),
+    ...(lastToolCallAt ? { lastToolCall: lastToolCallAt } : {}),
+    ...(mcpHttpUrl ? { mcpHttpUrl } : {}),
   };
 
   const filePath = getPortFilePath(port);
   try {
     writePortFileAtomic(filePath, data);
-    advertisedPorts.add(port);
     logger.info({ port, filePath }, 'Port advertised');
   } catch (error) {
-    logger.warn({ port, filePath, error }, 'Failed to write port advertisement file');
+    // Once: the heartbeat comes back here every 30s while the file is missing
+    if (!warnedAdvertiseFailure) {
+      warnedAdvertiseFailure = true;
+      logger.warn({ port, filePath, error }, 'Failed to write port advertisement file');
+    }
+  }
+  writeLegacyCopies(port, data);
+}
+
+let warnedAdvertiseFailure = false;
+
+/**
+ * Keep the copies older servers read in step with our file. Never over a file
+ * that belongs to another live process: on a port number two servers hold on
+ * different addresses, that file is the other server's only advertisement.
+ */
+function writeLegacyCopies(port: number, data: PortFileData): void {
+  for (const filePath of legacyPortFilePaths(port)) {
+    try {
+      if (existsSync(filePath)) {
+        const current: PortFileData = JSON.parse(readFileSync(filePath, 'utf-8'));
+        if (current.pid !== process.pid && isProcessAlive(current.pid)) continue;
+      }
+      writePortFileAtomic(filePath, data);
+    } catch { /* best-effort: the copy is for older servers only */ }
   }
 }
 
@@ -152,6 +323,7 @@ export function advertisePort(port: number, host: string = 'localhost'): void {
 function writePortFileAtomic(filePath: string, data: PortFileData): void {
   const tmpPath = `${filePath}.${process.pid}.tmp`;
   try {
+    mkdirSync(dirname(filePath), { recursive: true });
     writeFileSync(tmpPath, JSON.stringify(data, null, 2));
     renameSync(tmpPath, filePath);
   } catch (error) {
@@ -175,7 +347,7 @@ export function refreshPortAdvertisement(port: number): void {
       // what the orphan reaper terminates. Re-advertise instead so the state
       // is self-healing rather than terminal. Guarded by ownsPort so we never
       // resurrect a file for a port that has since been taken by someone else.
-      if (ownsPort(port)) advertisePort(port);
+      if (ownsPort(port)) writeAdvertisement(port);
       return;
     }
     const raw = readFileSync(filePath, 'utf-8');
@@ -183,7 +355,11 @@ export function refreshPortAdvertisement(port: number): void {
     // Only refresh our own port file
     if (data.pid !== process.pid) return;
     data.lastSeen = new Date().toISOString();
+    if (lastToolCallAt) data.lastToolCall = lastToolCallAt;
+    if (mcpHttpUrl) data.mcpHttpUrl = mcpHttpUrl;
+    else delete data.mcpHttpUrl;
     writePortFileAtomic(filePath, data);
+    writeLegacyCopies(port, data);
   } catch {
     // Best-effort — heartbeat failures are non-fatal
   }
@@ -194,10 +370,10 @@ export function refreshPortAdvertisement(port: number): void {
  * Tracked in-process rather than re-derived from the filesystem, because the
  * filesystem is precisely the state we may be repairing.
  */
-const advertisedPorts = new Set<number>();
+const advertised = new Map<number, { host: string; startedAt: string }>();
 
 function ownsPort(port: number): boolean {
-  return advertisedPorts.has(port);
+  return advertised.has(port);
 }
 
 /**
@@ -205,17 +381,22 @@ function ownsPort(port: number): boolean {
  * Call on clean shutdown.
  */
 export function unadvertisePort(port: number): void {
-  const filePath = getPortFilePath(port);
   // Drop ownership first so a heartbeat racing this shutdown can't re-advertise
   // the file we are deliberately removing.
-  advertisedPorts.delete(port);
-  try {
-    if (existsSync(filePath)) {
+  advertised.delete(port);
+  for (const filePath of portFilePaths(port)) {
+    try {
+      if (!existsSync(filePath)) continue;
+      // Only our own file. Files are named by port number, and a server that
+      // exited on a number another server also advertised used to delete that
+      // server's advertisement with it.
+      const data: PortFileData = JSON.parse(readFileSync(filePath, 'utf-8'));
+      if (data.pid !== process.pid) continue;
       unlinkSync(filePath);
       logger.debug({ port, filePath }, 'Port advertisement removed');
+    } catch {
+      // Best-effort cleanup — file may already be gone
     }
-  } catch {
-    // Best-effort cleanup — file may already be gone
   }
 }
 
@@ -288,10 +469,11 @@ function isValidProbePort(port: unknown): port is number {
  * output path there makes curl exit non-zero, which reads as "nothing
  * responding" and would let the reaper kill a healthy sibling.
  *
- * The host MUST be `localhost`, not `127.0.0.1`. The WebSocket server binds
+ * The host MUST be `localhost`, not `127.0.0.1`. A server up to 2.5.1 binds
  * `options.host || 'localhost'`, and on a dual-stack macOS box Node resolves
  * that to the IPv6 loopback — `lsof` shows `[::1]:9223`, with nothing
- * listening on IPv4. Probing `127.0.0.1` therefore returned connection-refused
+ * listening on IPv4. (Later servers listen on both loopback addresses, but
+ * the older ones are still out there.) Probing `127.0.0.1` therefore returned connection-refused
  * for every *healthy* server, which `probeServerHealth` maps to `false` =
  * "confirmed dead". That inverted every kill-safety gate below: the probe that
  * exists to spare live-but-stale siblings was instead rubber-stamping their
@@ -498,9 +680,25 @@ async function terminateProcessAsync(pid: number, graceMs: number = TERMINATE_GR
  * Returns null if the file doesn't exist, is invalid, or the owning process is dead.
  */
 export function readPortFile(port: number): PortFileData | null {
-  const filePath = getPortFilePath(port);
+  return readPortFiles(port)[0] ?? null;
+}
 
-  if (!existsSync(filePath)) return null;
+/**
+ * Every live server advertised on a port number, the shared folder first.
+ * Normally one. Two when servers hold the same number on different loopback
+ * addresses, which servers up to 2.5.1 can.
+ */
+function readPortFiles(port: number): PortFileData[] {
+  const found: PortFileData[] = [];
+  for (const filePath of portFilePaths(port)) {
+    const data = readPortFileAt(filePath, port);
+    if (data && !found.some((f) => f.pid === data.pid)) found.push(data);
+  }
+  return found;
+}
+
+function readPortFileAt(filePath: string, port: number): PortFileData | null {
+  if (!existsSync(filePath) || !isOwnPortFile(filePath)) return null;
 
   try {
     const raw = readFileSync(filePath, 'utf-8');
@@ -527,10 +725,7 @@ export function discoverActiveInstances(preferredPort: number = DEFAULT_WS_PORT)
   const instances: PortFileData[] = [];
 
   for (const port of getPortRange(preferredPort)) {
-    const data = readPortFile(port);
-    if (data) {
-      instances.push(data);
-    }
+    instances.push(...readPortFiles(port));
   }
 
   return instances;
@@ -549,62 +744,58 @@ export function cleanupStalePortFiles(): number {
   let cleaned = 0;
 
   try {
-    const files = readdirSync(PORT_FILE_DIR);
-    for (const file of files) {
-      if (file.startsWith(PORT_FILE_PREFIX) && file.endsWith('.json')) {
-        const filePath = join(PORT_FILE_DIR, file);
-        try {
-          const raw = readFileSync(filePath, 'utf-8');
-          const data: PortFileData = JSON.parse(raw);
+    for (const filePath of listPortFiles()) {
+      try {
+        const raw = readFileSync(filePath, 'utf-8');
+        const data: PortFileData = JSON.parse(raw);
 
-          if (!isProcessAlive(data.pid)) {
-            // Dead PID — just clean up the file
-            unlinkSync(filePath);
-            cleaned++;
-            logger.debug({ port: data.port, pid: data.pid }, 'Cleaned up stale port file (dead process)');
-          } else if (data.pid !== process.pid && isStaleInstance(data)) {
-            // Live PID but stale heartbeat. Staleness alone is NOT proof of
-            // death — after the machine sleeps longer than HEARTBEAT_STALE_MS,
-            // ALL instances look stale at once and whichever reaper ticks first
-            // would kill healthy siblings. Verify actual deadness before
-            // terminating: extra staleness margin + failed liveness probe.
-            if (!isKillEligible(data)) {
+        if (!isProcessAlive(data.pid)) {
+          // Dead PID — just clean up the file
+          unlinkSync(filePath);
+          cleaned++;
+          logger.debug({ port: data.port, pid: data.pid }, 'Cleaned up stale port file (dead process)');
+        } else if (data.pid !== process.pid && isStaleInstance(data)) {
+          // Live PID but stale heartbeat. Staleness alone is NOT proof of
+          // death — after the machine sleeps longer than HEARTBEAT_STALE_MS,
+          // ALL instances look stale at once and whichever reaper ticks first
+          // would kill healthy siblings. Verify actual deadness before
+          // terminating: extra staleness margin + failed liveness probe.
+          if (!isKillEligible(data)) {
+            logger.debug(
+              { port: data.port, pid: data.pid, lastSeen: data.lastSeen },
+              'Stale instance within kill-eligibility margin — skipping',
+            );
+          } else {
+            const health = probeServerHealth(data.port);
+            if (health !== false) {
               logger.debug(
-                { port: data.port, pid: data.pid, lastSeen: data.lastSeen },
-                'Stale instance within kill-eligibility margin — skipping',
+                { port: data.port, pid: data.pid, probe: health === true ? 'responding' : 'inconclusive' },
+                'Stale-looking instance not confirmed dead by liveness probe — skipping kill',
               );
             } else {
-              const health = probeServerHealth(data.port);
-              if (health !== false) {
-                logger.debug(
-                  { port: data.port, pid: data.pid, probe: health === true ? 'responding' : 'inconclusive' },
-                  'Stale-looking instance not confirmed dead by liveness probe — skipping kill',
-                );
-              } else {
-                logger.info(
-                  { port: data.port, pid: data.pid, startedAt: data.startedAt, lastSeen: data.lastSeen },
-                  'Detected zombie MCP process (stale heartbeat, health probe failed) — sending SIGTERM to free port',
-                );
-                terminateProcess(data.pid);
-                try { unlinkSync(filePath); } catch { /* best-effort */ }
-                cleaned++;
-              }
+              logger.info(
+                { port: data.port, pid: data.pid, startedAt: data.startedAt, lastSeen: data.lastSeen },
+                'Detected zombie MCP process (stale heartbeat, health probe failed) — sending SIGTERM to free port',
+              );
+              terminateProcess(data.pid);
+              try { unlinkSync(filePath); } catch { /* best-effort */ }
+              cleaned++;
             }
           }
-        } catch {
-          // Unreadable/unparseable — do NOT delete. A partial read of a file
-          // mid-rewrite is indistinguishable from genuine corruption, and
-          // deleting it strands a healthy server: it becomes a port-holder
-          // with no port file, which the orphan reaper terminates on sight.
-          // Writes are atomic now (writePortFileAtomic), so this should be
-          // unreachable in practice; leaving the file alone means the worst
-          // case is a stale file that the dead-PID branch reclaims later.
-          logger.debug({ filePath }, 'Unreadable port file — leaving in place');
         }
+      } catch {
+        // Unreadable/unparseable — do NOT delete. A partial read of a file
+        // mid-rewrite is indistinguishable from genuine corruption, and
+        // deleting it strands a healthy server: it becomes a port-holder
+        // with no port file, which the orphan reaper terminates on sight.
+        // Writes are atomic now (writePortFileAtomic), so this should be
+        // unreachable in practice; leaving the file alone means the worst
+        // case is a stale file that the dead-PID branch reclaims later.
+        logger.debug({ filePath }, 'Unreadable port file — leaving in place');
       }
     }
   } catch {
-    // Can't read /tmp — unusual but not fatal
+    // Can't list the port folders — unusual but not fatal
   }
 
   return cleaned;
@@ -623,62 +814,58 @@ export async function cleanupStalePortFilesAsync(): Promise<number> {
   let cleaned = 0;
 
   try {
-    const files = readdirSync(PORT_FILE_DIR);
-    for (const file of files) {
-      if (file.startsWith(PORT_FILE_PREFIX) && file.endsWith('.json')) {
-        const filePath = join(PORT_FILE_DIR, file);
-        try {
-          const raw = readFileSync(filePath, 'utf-8');
-          const data: PortFileData = JSON.parse(raw);
+    for (const filePath of listPortFiles()) {
+      try {
+        const raw = readFileSync(filePath, 'utf-8');
+        const data: PortFileData = JSON.parse(raw);
 
-          if (!isProcessAlive(data.pid)) {
-            // Dead PID — just clean up the file
-            unlinkSync(filePath);
-            cleaned++;
-            logger.debug({ port: data.port, pid: data.pid }, 'Cleaned up stale port file (dead process)');
-          } else if (data.pid !== process.pid && isStaleInstance(data)) {
-            // Live PID but stale heartbeat. Staleness alone is NOT proof of
-            // death — after the machine sleeps longer than HEARTBEAT_STALE_MS,
-            // ALL instances look stale at once and whichever reaper ticks first
-            // would kill healthy siblings. Verify actual deadness before
-            // terminating: extra staleness margin + failed liveness probe.
-            if (!isKillEligible(data)) {
+        if (!isProcessAlive(data.pid)) {
+          // Dead PID — just clean up the file
+          unlinkSync(filePath);
+          cleaned++;
+          logger.debug({ port: data.port, pid: data.pid }, 'Cleaned up stale port file (dead process)');
+        } else if (data.pid !== process.pid && isStaleInstance(data)) {
+          // Live PID but stale heartbeat. Staleness alone is NOT proof of
+          // death — after the machine sleeps longer than HEARTBEAT_STALE_MS,
+          // ALL instances look stale at once and whichever reaper ticks first
+          // would kill healthy siblings. Verify actual deadness before
+          // terminating: extra staleness margin + failed liveness probe.
+          if (!isKillEligible(data)) {
+            logger.debug(
+              { port: data.port, pid: data.pid, lastSeen: data.lastSeen },
+              'Stale instance within kill-eligibility margin — skipping',
+            );
+          } else {
+            const health = await probeServerHealthAsync(data.port);
+            if (health !== false) {
               logger.debug(
-                { port: data.port, pid: data.pid, lastSeen: data.lastSeen },
-                'Stale instance within kill-eligibility margin — skipping',
+                { port: data.port, pid: data.pid, probe: health === true ? 'responding' : 'inconclusive' },
+                'Stale-looking instance not confirmed dead by liveness probe — skipping kill',
               );
             } else {
-              const health = await probeServerHealthAsync(data.port);
-              if (health !== false) {
-                logger.debug(
-                  { port: data.port, pid: data.pid, probe: health === true ? 'responding' : 'inconclusive' },
-                  'Stale-looking instance not confirmed dead by liveness probe — skipping kill',
-                );
-              } else {
-                logger.info(
-                  { port: data.port, pid: data.pid, startedAt: data.startedAt, lastSeen: data.lastSeen },
-                  'Detected zombie MCP process (stale heartbeat, health probe failed) — sending SIGTERM to free port',
-                );
-                await terminateProcessAsync(data.pid);
-                try { unlinkSync(filePath); } catch { /* best-effort */ }
-                cleaned++;
-              }
+              logger.info(
+                { port: data.port, pid: data.pid, startedAt: data.startedAt, lastSeen: data.lastSeen },
+                'Detected zombie MCP process (stale heartbeat, health probe failed) — sending SIGTERM to free port',
+              );
+              await terminateProcessAsync(data.pid);
+              try { unlinkSync(filePath); } catch { /* best-effort */ }
+              cleaned++;
             }
           }
-        } catch {
-          // Unreadable/unparseable — do NOT delete. A partial read of a file
-          // mid-rewrite is indistinguishable from genuine corruption, and
-          // deleting it strands a healthy server: it becomes a port-holder
-          // with no port file, which the orphan reaper terminates on sight.
-          // Writes are atomic now (writePortFileAtomic), so this should be
-          // unreachable in practice; leaving the file alone means the worst
-          // case is a stale file that the dead-PID branch reclaims later.
-          logger.debug({ filePath }, 'Unreadable port file — leaving in place');
         }
+      } catch {
+        // Unreadable/unparseable — do NOT delete. A partial read of a file
+        // mid-rewrite is indistinguishable from genuine corruption, and
+        // deleting it strands a healthy server: it becomes a port-holder
+        // with no port file, which the orphan reaper terminates on sight.
+        // Writes are atomic now (writePortFileAtomic), so this should be
+        // unreachable in practice; leaving the file alone means the worst
+        // case is a stale file that the dead-PID branch reclaims later.
+        logger.debug({ filePath }, 'Unreadable port file — leaving in place');
       }
     }
   } catch {
-    // Can't read /tmp — unusual but not fatal
+    // Can't list the port folders — unusual but not fatal
   }
 
   return cleaned;
@@ -709,8 +896,7 @@ export function cleanupOrphanedProcesses(
   // Collect PIDs that have valid port files (known-good servers)
   const knownPids = new Set<number>();
   for (const port of ports) {
-    const data = readPortFile(port);
-    if (data) knownPids.add(data.pid);
+    for (const data of readPortFiles(port)) knownPids.add(data.pid);
   }
   knownPids.add(myPid); // Never kill ourselves
 
@@ -862,8 +1048,7 @@ export async function cleanupOrphanedProcessesAsync(
   // Collect PIDs that have valid port files (known-good servers)
   const knownPids = new Set<number>();
   for (const port of ports) {
-    const data = readPortFile(port);
-    if (data) knownPids.add(data.pid);
+    for (const data of readPortFiles(port)) knownPids.add(data.pid);
   }
   knownPids.add(myPid); // Never kill ourselves
 
@@ -927,7 +1112,11 @@ export async function cleanupOrphanedProcessesAsync(
 }
 
 /**
- * Last-resort eviction: terminate the oldest MCP server instance to free a port.
+ * Last-resort eviction: terminate the least recently used MCP server instance to free a port.
+ *
+ * "Least recently used" is the last tool call, falling back to start time for
+ * a server that has never handled one. So a server started for a thread that
+ * never touched Figma goes before an older one a thread is still working with.
  *
  * Called ONLY when all ports in the range are exhausted after both cleanup phases
  * (cleanupStalePortFiles + cleanupOrphanedProcesses) have already run. This handles
@@ -951,20 +1140,23 @@ export function evictOldestInstance(preferredPort: number = DEFAULT_WS_PORT): bo
 
   // Collect all valid port file entries that aren't us
   for (const port of ports) {
-    const filePath = getPortFilePath(port);
-    try {
-      if (!existsSync(filePath)) continue;
-      const raw = readFileSync(filePath, 'utf-8');
-      const data: PortFileData = JSON.parse(raw);
-      if (data.pid === myPid) continue; // Never evict ourselves
-      if (!isProcessAlive(data.pid)) {
-        // Dead process — just clean up the file (port should already be free)
-        try { unlinkSync(filePath); } catch { /* best-effort */ }
-        continue;
+    for (const filePath of portFilePaths(port)) {
+      try {
+        if (!existsSync(filePath) || !isOwnPortFile(filePath)) continue;
+        const raw = readFileSync(filePath, 'utf-8');
+        const data: PortFileData = JSON.parse(raw);
+        if (data.pid === myPid) continue; // Never evict ourselves
+        if (!isProcessAlive(data.pid)) {
+          // Dead process — just clean up the file (port should already be free)
+          try { unlinkSync(filePath); } catch { /* best-effort */ }
+          continue;
+        }
+        // One entry per process: a server's copies say the same thing
+        if (candidates.some((c) => c.pid === data.pid)) continue;
+        candidates.push({ ...data, filePath });
+      } catch {
+        // Corrupt or unreadable — skip
       }
-      candidates.push({ ...data, filePath });
-    } catch {
-      // Corrupt or unreadable — skip
     }
   }
 
@@ -973,22 +1165,27 @@ export function evictOldestInstance(preferredPort: number = DEFAULT_WS_PORT): bo
     return false;
   }
 
-  // Sort by startedAt ascending — oldest first
-  candidates.sort((a, b) =>
-    new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime()
-  );
+  // Least recently used first: last tool call, else start time. A server that
+  // has never handled a tool call sorts by when it started, ahead of any
+  // server used since then. Servers started or used in the last
+  // EVICTION_MIN_AGE_MS are never evicted (prevents cascades, and never cuts
+  // off a thread mid-task).
+  const lastUsed = (c: PortFileData) => new Date(c.lastToolCall ?? c.startedAt).getTime();
+  const now = Date.now();
+  const eligible = candidates
+    .filter((c) => now - new Date(c.startedAt).getTime() >= EVICTION_MIN_AGE_MS && now - lastUsed(c) >= EVICTION_MIN_AGE_MS)
+    .sort((a, b) => lastUsed(a) - lastUsed(b));
 
-  const oldest = candidates[0];
-  const ageMs = Date.now() - new Date(oldest.startedAt).getTime();
-
-  // Safety: don't evict instances that started recently (prevents cascade)
-  if (ageMs < EVICTION_MIN_AGE_MS) {
+  if (eligible.length === 0) {
     logger.info(
-      { port: oldest.port, pid: oldest.pid, ageSeconds: Math.round(ageMs / 1000) },
-      'Oldest instance is too recent to evict — skipping',
+      { candidates: candidates.length },
+      'Every other instance started or handled a tool call recently — skipping eviction',
     );
     return false;
   }
+
+  const oldest = eligible[0];
+  const ageMs = now - new Date(oldest.startedAt).getTime();
 
   // Re-read the port file to avoid TOCTOU race
   try {
@@ -998,18 +1195,29 @@ export function evictOldestInstance(preferredPort: number = DEFAULT_WS_PORT): bo
       // PID changed between reads — another process took over, skip
       return false;
     }
+    if (Date.now() - lastUsed(freshData) < EVICTION_MIN_AGE_MS) {
+      // It handled a tool call since we first read it — it's in use, skip
+      return false;
+    }
   } catch {
     // File disappeared — port may already be free
     return true;
   }
 
   logger.info(
-    { port: oldest.port, pid: oldest.pid, startedAt: oldest.startedAt, ageHours: Math.round(ageMs / 3600000 * 10) / 10 },
-    'Evicting oldest MCP server instance to free port (all ports exhausted)',
+    { port: oldest.port, pid: oldest.pid, startedAt: oldest.startedAt, lastToolCall: oldest.lastToolCall ?? null, ageHours: Math.round(ageMs / 3600000 * 10) / 10 },
+    'Evicting least recently used MCP server instance to free port (all ports exhausted)',
   );
 
   terminateProcess(oldest.pid);
-  try { unlinkSync(oldest.filePath); } catch { /* best-effort */ }
+  // Its file and the copies of it: a file left behind names a pid the system will reuse
+  for (const filePath of portFilePaths(oldest.port)) {
+    try {
+      if (!existsSync(filePath) || !isOwnPortFile(filePath)) continue;
+      const left: PortFileData = JSON.parse(readFileSync(filePath, 'utf-8'));
+      if (left.pid === oldest.pid) unlinkSync(filePath);
+    } catch { /* best-effort */ }
+  }
 
   // Brief wait for the port to be released by the OS
   try {
@@ -1018,6 +1226,42 @@ export function evictOldestInstance(preferredPort: number = DEFAULT_WS_PORT): bo
   } catch { /* non-critical */ }
 
   return true;
+}
+
+/**
+ * Message for a bridge tool call when this server could not bind any port in
+ * the range (all EADDRINUSE, nothing evictable at startup). Lists the
+ * instances holding the ports so the user can tell which sessions to close.
+ * Pure: pass the result of discoverActiveInstances().
+ */
+export function formatPortsBusyMessage(
+  instances: PortFileData[],
+  preferredPort: number = DEFAULT_WS_PORT,
+  rangeSize: number = PORT_RANGE_SIZE,
+): string {
+  const rangeEnd = preferredPort + rangeSize - 1;
+  const lines: string[] = [
+    `This figma-console-mcp server has no bridge port: all ${rangeSize} ports (${preferredPort}-${rangeEnd}) were already taken when it started, so the Desktop Bridge plugin cannot reach it.`,
+    '',
+  ];
+
+  const sorted = [...instances].sort((a, b) => a.port - b.port);
+  if (sorted.length > 0) {
+    lines.push('Ports are held by these other figma-console-mcp sessions:');
+    for (const i of sorted) {
+      const lastUsed = i.lastToolCall ? `, last tool call ${i.lastToolCall}` : ', no tool calls yet';
+      lines.push(`  - port ${i.port}: pid ${i.pid}, started ${i.startedAt}${lastUsed}`);
+    }
+  } else {
+    lines.push('No figma-console-mcp sessions are advertised on these ports, so other programs may be holding them.');
+  }
+
+  lines.push(
+    '',
+    'To fix: close Claude tabs or terminal sessions you no longer need (or kill the pids above), then restart this MCP server.',
+    `On restart, a session that has been idle for more than ${EVICTION_MIN_AGE_MS / 60000} minutes is shut down automatically to free a port.`,
+  );
+  return lines.join('\n');
 }
 
 /**

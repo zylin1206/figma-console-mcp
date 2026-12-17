@@ -25,7 +25,7 @@ export interface IFigmaConnector {
     options?: any
   ): Promise<any>;
   deleteVariable(variableId: string): Promise<any>;
-  refreshVariables(fileKey?: string): Promise<any>;
+  refreshVariables(): Promise<any>;
   renameVariable(variableId: string, newName: string): Promise<any>;
   setVariableDescription(variableId: string, description: string): Promise<any>;
 
@@ -62,8 +62,8 @@ export interface IFigmaConnector {
   }): Promise<any>;
 
   // Slot operations (Figma Slots open beta)
-  createSlot(nodeId: string, options?: { name?: string; width?: number; height?: number; layoutMode?: string }): Promise<any>;
-  getSlots(nodeId: string): Promise<any>;
+  createSlot(nodeId: string, options?: { name?: string; width?: number; height?: number; layoutMode?: string }, fileKey?: string): Promise<any>;
+  getSlots(nodeId: string, fileKey?: string): Promise<any>;
   appendToSlot(params: {
     slotId?: string;
     instanceId?: string;
@@ -73,11 +73,11 @@ export interface IFigmaConnector {
     properties?: Record<string, string | number>;
     clone?: boolean;
     clearExisting?: boolean;
-  }): Promise<any>;
-  resetSlot(params: { slotId?: string; instanceId?: string; slotName?: string }): Promise<any>;
+  }, fileKey?: string): Promise<any>;
+  resetSlot(params: { slotId?: string; instanceId?: string; slotName?: string }, fileKey?: string): Promise<any>;
 
   // Node manipulation
-  resizeNode(nodeId: string, width: number, height: number, withConstraints?: boolean): Promise<any>;
+  resizeNode(nodeId: string, width: number, height: number, withConstraints?: boolean, allowSizingChange?: boolean): Promise<any>;
   moveNode(nodeId: string, x: number, y: number): Promise<any>;
   setNodeFills(nodeId: string, fills: any[]): Promise<any>;
   setNodeStrokes(nodeId: string, strokes: any[], strokeWeight?: number): Promise<any>;

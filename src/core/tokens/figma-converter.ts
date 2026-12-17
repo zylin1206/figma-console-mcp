@@ -19,9 +19,9 @@ import type {
   TokenType,
   TokenValue,
   ComposedColor,
-  FigmaMotionEasing,
 } from "./types.js";
-import { slugifySetName } from "./alias-resolver.js";
+import { pickAliasMode, slugifySetName } from "./alias-resolver.js";
+import { composedAlpha, isComposedColor, isVariableAlias } from "./composed-value.js";
 import { stripRawColorFromValues } from "./dialect.js";
 
 /**
@@ -33,6 +33,8 @@ interface FigmaCollection {
   id: string;
   name: string;
   key?: string;
+  /** Set on a collection from another library (see library-variables.ts). */
+  library?: { collectionKey?: string };
   modes: Array<{ modeId: string; name: string }>;
   variableIds: string[];
 }
@@ -55,24 +57,28 @@ interface FigmaVariable {
 }
 
 /**
- * EASING variable value. The Plugin API (Update 133) returns a MotionEasing:
- * `type` plus `easingFunctionCubicBezier` (presets and custom curves) or
- * `easingFunctionSpring` (springs). The Config-2026 shape — `bezierValues`
- * or `springValues` — is still read for payloads that carry it.
+ * EASING variable value. Current Figma (Plugin API Update 133+) returns
+ * MotionEasing: `{ type, easingFunctionCubicBezier: {x1,y1,x2,y2} }` for
+ * bezier types (named ones like EASE_OUT included), `{ type,
+ * easingFunctionSpring: {bounce} }` for springs (GENTLE, QUICK, BOUNCY, SLOW,
+ * CUSTOM_SPRING), and `{ type: "HOLD" }`. Builds from mid-2026 returned
+ * `{ easingType, bezierValues | springValues }`; both are read.
  */
-interface FigmaEasingValue extends Partial<FigmaMotionEasing> {
+interface FigmaEasingValue {
+  type?: string;
+  easingFunctionCubicBezier?: { x1: number; y1: number; x2: number; y2: number };
+  easingFunctionSpring?: { bounce: number };
   easingType?: string;
   bezierValues?: { p1x: number; p1y: number; p2x: number; p2y: number };
   springValues?: { mass?: number; stiffness?: number; damping?: number };
 }
 
-/** DTCG cubicBezier exported for an easing with no bezier (spring, HOLD). */
-export const FALLBACK_EASING_BEZIER = [0.25, 0.1, 0.25, 1];
-
-/** Round off Figma's float32 noise (0.20000000298 → 0.2). */
-function round6(n: number): number {
-  return Math.round(n * 1e6) / 1e6;
-}
+/**
+ * Figma stores motion numbers as 32-bit floats (0.2 reads back as
+ * 0.20000000298). Round so an exported value equals what the token file
+ * wrote, or every import would see a change and rewrite it.
+ */
+const roundMotion = (n: number): number => Math.round(n * 10000) / 10000;
 
 type FigmaValue =
   | { r: number; g: number; b: number; a?: number } // COLOR
@@ -112,7 +118,17 @@ export interface ConvertOptions {
 export interface ConvertResult {
   document: TokenDocument;
   warnings: string[];
+  /**
+   * Notes about values that point outside the file, as data (also in
+   * `warnings`): alias targets not in the payload (one per value, by ID), and
+   * composed colors left without a resolved color.
+   */
+  outside: { aliases: Array<{ id: string; note: string }>; composed: string[] };
 }
+
+// Per conversion (keyed by its warnings array): the `outside` notes, recorded
+// where they're written.
+const outsideRegistry = new WeakMap<string[], ConvertResult["outside"]>();
 
 /**
  * Convert a Figma variables payload to our canonical TokenDocument.
@@ -122,6 +138,8 @@ export function convertFigmaVariablesToDocument(
   opts: ConvertOptions = {},
 ): ConvertResult {
   const warnings: string[] = [];
+  const outside: ConvertResult["outside"] = { aliases: [], composed: [] };
+  outsideRegistry.set(warnings, outside);
 
   // Build a variable index for alias resolution: variableId → variable
   const variableById = new Map<string, FigmaVariable>();
@@ -147,6 +165,20 @@ export function convertFigmaVariablesToDocument(
     modeNames.set(c.id, new Map((c.modes ?? []).map((m) => [m.modeId, m.name])));
   }
   modeNameRegistry.set(variableById, modeNames);
+  // Per collection, its mode names in order and the first mode ID of each
+  // name, for pickAliasMode (built once, not per alias hop).
+  const modeLookups = new Map<string, { names: string[]; idByName: Map<string, string> }>();
+  for (const c of payload.collections) {
+    const names: string[] = [];
+    const idByName = new Map<string, string>();
+    for (const m of c.modes ?? []) {
+      names.push(m.name);
+      if (!idByName.has(m.name)) idByName.set(m.name, m.modeId);
+    }
+    modeLookups.set(c.id, { names, idByName });
+  }
+  modeLookupRegistry.set(variableById, modeLookups);
+  libraryCollectionRegistry.set(variableById, new Set(payload.collections.filter((c) => c.library).map((c) => c.id)));
   // Number variables used as a composed color's opacity are percents, never
   // dimensions — typing them "dimension" emitted "50px" and broke the
   // color-mix/rgba expressions that reference them.
@@ -159,14 +191,24 @@ export function convertFigmaVariablesToDocument(
   opacityVarRegistry.set(variableById, opacityVarIds);
 
   // Filter collections per scope.
+  // Library collections are dependencies of the requested ones, so they stay
+  // in whatever the scope is (references into them must resolve).
   const wantedCollections = opts.collectionIds?.length
-    ? payload.collections.filter((c) => opts.collectionIds!.includes(c.id))
+    ? payload.collections.filter((c) => opts.collectionIds!.includes(c.id) || c.library)
     : payload.collections;
 
+  // Variables per collection in one pass (library reads add thousands of
+  // variables across many collections).
+  const variablesByCollection = new Map<string, FigmaVariable[]>();
+  for (const v of payload.variables) {
+    const list = variablesByCollection.get(v.variableCollectionId);
+    if (list) list.push(v);
+    else variablesByCollection.set(v.variableCollectionId, [v]);
+  }
   const sets: TokenSet[] = wantedCollections.map((collection) =>
     convertCollection(
       collection,
-      payload.variables,
+      variablesByCollection.get(collection.id) ?? [],
       variableById,
       collectionNameById,
       opts,
@@ -175,6 +217,7 @@ export function convertFigmaVariablesToDocument(
   );
 
   return {
+    outside,
     document: {
       $schema:
         "https://figma-console-mcp.southleft.com/schemas/dtcg-extended-v1.json",
@@ -191,7 +234,7 @@ export function convertFigmaVariablesToDocument(
 
 function convertCollection(
   collection: FigmaCollection,
-  allVariables: FigmaVariable[],
+  collectionVars: FigmaVariable[],
   variableById: Map<string, FigmaVariable>,
   collectionNameById: Map<string, string>,
   opts: ConvertOptions,
@@ -199,15 +242,12 @@ function convertCollection(
 ): TokenSet {
   // Mode filter: keep only modes the caller wants, intersected with what
   // the collection actually has.
+  // A library collection keeps all its modes: its modes ("default") aren't
+  // the export's ("Light"), and references into it must still resolve.
   const wantedModes =
-    !opts.modes || opts.modes === "all"
+    !opts.modes || opts.modes === "all" || collection.library
       ? collection.modes
       : collection.modes.filter((m) => (opts.modes as string[]).includes(m.name));
-
-  // Variables in this collection.
-  const collectionVars = allVariables.filter(
-    (v) => v.variableCollectionId === collection.id,
-  );
 
   const tokens: Token[] = collectionVars.map((variable) =>
     convertVariable(
@@ -226,6 +266,7 @@ function convertCollection(
     tokens,
     meta: {
       figmaCollectionId: collection.id,
+      ...(collection.library ? { library: { collectionKey: collection.library.collectionKey } } : {}),
     },
   };
 }
@@ -269,20 +310,19 @@ function convertVariable(
   // slashes to indicate grouping: "color/brand/primary" → ["color", "brand", "primary"].
   const { path, strippedTypeSuffix } = variableTokenPath(variable, opts);
 
-  // Map resolvedType to TokenType. OPACITY (layer opacity) and COLOR_OPACITY
-  // (color opacity pickers, Update 139) both hold a unitless 0–1 number.
+  // Map resolvedType to TokenType.
   const isOpacity =
     variable.resolvedType === "FLOAT" &&
-    ((!!variable.scopes?.length && variable.scopes.every((s) => OPACITY_SCOPES.has(s))) ||
+    // Scoped only to opacity (layer OPACITY and/or COLOR_OPACITY, the alpha of a color) → a 0–1 number.
+    ((!!variable.scopes?.length && variable.scopes.every((sc) => sc === "OPACITY" || sc === "COLOR_OPACITY")) ||
       !!opacityVarRegistry.get(variableById)?.has(variable.id));
   const type = isOpacity ? "number" : mapResolvedType(variable.resolvedType, variable.name, warnings);
 
   // Convert each (mode → value) pair to our TokenValue shape, filtered by
-  // the wanted modes. Easings a cubicBezier can't fully express (springs,
-  // named presets) get stashed per-mode in the token's extensions.
+  // the wanted modes. Spring easings can't be expressed in DTCG — their
+  // parameters get stashed per-mode in the token's extensions.
   const values: Record<string, TokenValue> = {};
   const springByMode: Record<string, unknown> = {};
-  const easingByMode: Record<string, FigmaMotionEasing> = {};
   for (const mode of wantedModes) {
     const rawValue = variable.valuesByMode[mode.modeId];
     if (rawValue === undefined) {
@@ -300,9 +340,8 @@ function convertVariable(
       collectionNameById,
       opts,
       warnings,
-      (extra) => {
-        if (extra.spring) springByMode[mode.name] = extra.spring;
-        if (extra.easing) easingByMode[mode.name] = extra.easing;
+      (spring) => {
+        springByMode[mode.name] = spring;
       },
     );
   }
@@ -328,16 +367,15 @@ function convertVariable(
         ...(Object.keys(composedByMode).length > 0 ? { composedColor: composedByMode } : {}),
         variableId: variable.id,
         collectionId: variable.variableCollectionId,
-        // The Figma-native type is what import writes back: FLOAT variables
-        // whose token type is "duration" (name-inferred) must NOT be
-        // mistaken for TIMING, which holds seconds, not milliseconds.
+        // The Figma-native type tells import how to write the value back:
+        // a TIMING variable takes seconds, and a FLOAT variable whose token
+        // type is "duration" (name-inferred) must NOT be mistaken for TIMING.
         figmaResolvedType: variable.resolvedType,
         // Preserve the original variable name when the token path dropped
         // the trailing "Timing"/"Easing" segment, so round-trip can
         // reconstruct it.
         ...(strippedTypeSuffix ? { figmaName: variable.name } : {}),
         ...(Object.keys(springByMode).length > 0 ? { spring: springByMode } : {}),
-        ...(Object.keys(easingByMode).length > 0 ? { easing: easingByMode } : {}),
         // Scopes: stash only when NON-default. ["ALL_SCOPES"] (Figma's
         // default) and empty/absent arrays are omitted so pre-existing
         // exports stay byte-identical. codeSyntax: stash only when
@@ -430,7 +468,7 @@ function convertValue(
   collectionNameById: Map<string, string>,
   opts: ConvertOptions,
   warnings: string[],
-  onMotionExtra: (extra: { spring?: Record<string, unknown>; easing?: FigmaMotionEasing }) => void,
+  onSpring: (spring: Record<string, unknown>) => void,
 ): TokenValue {
   const resolvedType = variable.resolvedType;
 
@@ -439,7 +477,7 @@ function convertValue(
   // literal so every format has a correct fallback.
   if (resolvedType === "COLOR" && isComposedColor(rawValue)) {
     const ref = (alias: VariableAlias) =>
-      convertValue(alias, variable, modeName, modeId, variableById, collectionNameById, opts, warnings, onMotionExtra).reference;
+      convertValue(alias, variable, modeName, modeId, variableById, collectionNameById, opts, warnings, onSpring).reference;
     const colorPart: ComposedColor["color"] = isVariableAlias(rawValue.color)
       ? { reference: ref(rawValue.color) ?? "{unknown}" }
       : { literal: rgbaToHex(rawValue.color as { r: number; g: number; b: number; a?: number }) };
@@ -457,9 +495,17 @@ function convertValue(
         composed,
       };
     }
-    warnings.push(
-      `Color "${variable.name}" (mode "${modeName}") combines a color and an opacity, but one part points at a variable outside this file (likely a library) — exported without a resolved fallback color.`,
-    );
+    if (pointsOutside(rawValue, variable, modeId, variableById)) {
+      const composedNote = `Color "${variable.name}" (mode "${modeName}") combines a color and an opacity, but one part points at a variable outside this file (likely a library) — exported without a resolved fallback color.`;
+      warnings.push(composedNote);
+      outsideRegistry.get(warnings)?.composed.push(composedNote);
+    } else {
+      // Everything it points at is in this file (an alias loop, or a part
+      // that isn't a color): not a library matter.
+      warnings.push(
+        `Color "${variable.name}" (mode "${modeName}") combines a color and an opacity that couldn't be resolved in this file — exported without a resolved fallback color.`,
+      );
+    }
     // No resolved color: keep the color part as an alias so formats that
     // can't express the composition emit a reference (or their usual
     // cross-library skip) instead of an empty value.
@@ -475,9 +521,9 @@ function convertValue(
       // Figma variable ID in the reference syntax so round-trip can
       // recover it AND formatters can detect this is unresolvable (vs a
       // genuine local-path alias).
-      warnings.push(
-        `Alias to unknown variable ID ${rawValue.id} (likely a cross-library reference). Original ID preserved in reference for round-trip.`,
-      );
+      const aliasNote = `Alias to unknown variable ID ${rawValue.id} (likely a cross-library reference). Original ID preserved in reference for round-trip.`;
+      warnings.push(aliasNote);
+      outsideRegistry.get(warnings)?.aliases.push({ id: rawValue.id, note: aliasNote });
       return { reference: `{__library:${rawValue.id}}` };
     }
     // The DTCG alias path uses dots, QUALIFIED by the target's set group
@@ -531,8 +577,7 @@ function convertValue(
     // Figma TIMING values are plain numbers in SECONDS. DTCG duration uses
     // the structured `{ value, unit }` form — emit milliseconds.
     if (typeof rawValue === "number") {
-      // Round the seconds first: ×1000 also scales the float32 noise.
-      return { literal: { value: round6(round6(rawValue) * 1000), unit: "ms" } };
+      return { literal: { value: Math.round(rawValue * 1000 * 1000) / 1000, unit: "ms" } };
     }
     warnings.push(
       `TIMING value for "${variable.name}" (mode "${modeName}") isn't a number: ${JSON.stringify(rawValue)} — emitting as string.`,
@@ -541,25 +586,25 @@ function convertValue(
   }
   if (resolvedType === "EASING") {
     const easing = rawValue as FigmaEasingValue;
-    // Plugin API MotionEasing. A bezier is exact for CUSTOM_CUBIC_BEZIER; a
-    // named preset also keeps its name in extensions so import restores the
-    // preset rather than an equivalent custom curve.
-    if (easing && typeof easing === "object" && typeof easing.type === "string") {
-      const cb = easing.easingFunctionCubicBezier;
-      if (cb && [cb.x1, cb.y1, cb.x2, cb.y2].every((n) => typeof n === "number")) {
-        const curve = { x1: round6(cb.x1), y1: round6(cb.y1), x2: round6(cb.x2), y2: round6(cb.y2) };
-        if (easing.type !== "CUSTOM_CUBIC_BEZIER") {
-          onMotionExtra({ easing: { type: easing.type, easingFunctionCubicBezier: curve } });
-        }
-        return { literal: [curve.x1, curve.y1, curve.x2, curve.y2] };
-      }
-      const stash: FigmaMotionEasing = { type: easing.type };
-      if (easing.easingFunctionSpring) stash.easingFunctionSpring = { bounce: round6(easing.easingFunctionSpring.bounce) };
-      onMotionExtra({ easing: stash });
+    const cb = easing?.easingFunctionCubicBezier;
+    if (cb && [cb.x1, cb.y1, cb.x2, cb.y2].every((n) => typeof n === "number")) {
+      // DTCG cubicBezier: [x1, y1, x2, y2]. Named bezier types (EASE_OUT…)
+      // carry their curve too, so they export exactly.
+      return { literal: [cb.x1, cb.y1, cb.x2, cb.y2].map(roundMotion) };
+    }
+    if (easing && typeof easing === "object" && (easing.easingFunctionSpring || easing.type === "HOLD")) {
+      // Springs and HOLD have no cubic-bezier form. Emit a standard "ease"
+      // curve as a usable approximation and keep the exact easing in
+      // $extensions so figma_import_tokens restores it.
+      const kind = easing.type === "HOLD" ? "a hold (step)" : `a spring (${easing.type})`;
       warnings.push(
-        `EASING variable "${variable.name}" (mode "${modeName}") is ${easing.type} — DTCG cannot represent it. Emitted a fallback cubicBezier; the Figma easing is preserved in $extensions["figma-console-mcp"].easing.`,
+        `EASING variable "${variable.name}" (mode "${modeName}") is ${kind} — DTCG cubicBezier cannot represent it. Emitted a fallback cubicBezier; the exact easing is preserved in $extensions["figma-console-mcp"].spring.`,
       );
-      return { literal: [...FALLBACK_EASING_BEZIER] };
+      onSpring({
+        easingType: easing.type,
+        ...(easing.easingFunctionSpring ? { bounce: roundMotion(easing.easingFunctionSpring.bounce) } : {}),
+      });
+      return { literal: easing.type === "HOLD" ? [0, 0, 1, 1] : [0.25, 0.1, 0.25, 1.0] };
     }
     const b = easing?.bezierValues;
     if (
@@ -580,13 +625,11 @@ function convertValue(
       warnings.push(
         `EASING variable "${variable.name}" (mode "${modeName}") is a spring (${easing.easingType ?? "unknown type"}) — DTCG cannot represent springs. Emitted a fallback cubicBezier; spring parameters preserved in $extensions["figma-console-mcp"].spring.`,
       );
-      onMotionExtra({
-        spring: {
-          easingType: easing.easingType,
-          springValues: easing.springValues,
-        },
+      onSpring({
+        easingType: easing.easingType,
+        springValues: easing.springValues,
       });
-      return { literal: [...FALLBACK_EASING_BEZIER] };
+      return { literal: [0.25, 0.1, 0.25, 1.0] };
     }
     warnings.push(
       `EASING value for "${variable.name}" (mode "${modeName}") has no usable bezierValues or springValues: ${JSON.stringify(rawValue)} — emitting as string.`,
@@ -604,8 +647,9 @@ function convertValue(
 const defaultModeRegistry = new WeakMap<Map<string, FigmaVariable>, Map<string, string>>();
 /** collectionId → (modeId → mode name), per conversion run. */
 const modeNameRegistry = new WeakMap<Map<string, FigmaVariable>, Map<string, Map<string, string>>>();
-/** FLOAT scopes that make a variable a unitless 0–1 opacity, not a dimension. */
-const OPACITY_SCOPES = new Set(["OPACITY", "COLOR_OPACITY"]);
+const modeLookupRegistry = new WeakMap<Map<string, FigmaVariable>, Map<string, { names: string[]; idByName: Map<string, string> }>>();
+/** Collections read from other libraries, whose modes are matched ignoring case (as library-variables.ts does). */
+const libraryCollectionRegistry = new WeakMap<Map<string, FigmaVariable>, Set<string>>();
 /** Ids of FLOAT variables some composed color uses as its opacity. */
 const opacityVarRegistry = new WeakMap<Map<string, FigmaVariable>, Set<string>>();
 
@@ -615,10 +659,16 @@ function isRgb(value: unknown): value is Rgba {
   return typeof value === "object" && value !== null && "r" in value && "g" in value && "b" in value;
 }
 
-/** Figma's VariableComposedColor: { color: RGB|RGBA|alias, opacity: number|alias }. */
-function isComposedColor(value: unknown): value is { color: unknown; opacity: unknown } {
-  return typeof value === "object" && value !== null && "color" in value && "opacity" in value && !("r" in value);
-}
+/**
+ * The mode each collection is read in along one alias chain, seeded with the
+ * collection and mode whose value is being resolved. A collection the chain
+ * has been through keeps its mode. Without it a chain that left a collection
+ * and came back ("Color Scheme" in Dark, through "Contrast", to "Color
+ * Scheme" again) returned in the mode picked from the hop before, the
+ * collection's first: a composed color's Dark value was resolved from Light.
+ */
+type ChainModes = Map<string, string>;
+const chainFrom = (owner: FigmaVariable, modeId: string): ChainModes => new Map([[owner.variableCollectionId, modeId]]);
 
 /**
  * Resolve a raw Figma value to what Figma renders, following aliases.
@@ -628,58 +678,95 @@ function isComposedColor(value: unknown): value is { color: unknown; opacity: un
  * semi-transparent color keeps its own alpha, which is what Figma does.
  * Returns undefined when a hop leaves the file (library variable) or loops.
  */
+/**
+ * The mode of `target` an alias from `owner`'s `modeId` resolves to: the mode
+ * its collection already has in this chain; else the same mode within a
+ * collection; across collections (or with no value there), the same mode name
+ * (ignoring case for a library collection) via pickAliasMode, else the target
+ * collection's default mode. One rule with library-variables.ts.
+ */
+function aliasTargetMode(target: FigmaVariable, owner: FigmaVariable, modeId: string, variableById: Map<string, FigmaVariable>, chain: ChainModes): string {
+  const mode = pickTargetMode(target, owner, modeId, variableById, chain);
+  if (!chain.has(target.variableCollectionId)) chain.set(target.variableCollectionId, mode);
+  return mode;
+}
+
+function pickTargetMode(target: FigmaVariable, owner: FigmaVariable, modeId: string, variableById: Map<string, FigmaVariable>, chain: ChainModes): string {
+  const kept = chain.get(target.variableCollectionId);
+  if (kept !== undefined && target.valuesByMode[kept] !== undefined) return kept;
+  if (target.variableCollectionId === owner.variableCollectionId && target.valuesByMode[modeId] !== undefined) return modeId;
+  const ownerModeName = modeNameRegistry.get(variableById)?.get(owner.variableCollectionId)?.get(modeId);
+  const lookup = modeLookupRegistry.get(variableById)?.get(target.variableCollectionId);
+  const idByName = lookup?.idByName ?? new Map<string, string>();
+  const ignoreCase = !!libraryCollectionRegistry.get(variableById)?.has(target.variableCollectionId);
+  const picked = pickAliasMode(
+    lookup?.names ?? [],
+    ownerModeName,
+    ignoreCase,
+    (name) => target.valuesByMode[idByName.get(name)!] !== undefined,
+  );
+  return (
+    (picked !== undefined ? idByName.get(picked) : undefined) ??
+    defaultModeRegistry.get(variableById)?.get(target.variableCollectionId) ??
+    Object.keys(target.valuesByMode)[0]
+  );
+}
+
 function resolveFigmaValue(
   raw: unknown,
   owner: FigmaVariable,
   modeId: string,
   variableById: Map<string, FigmaVariable>,
   depth = 0,
+  chain: ChainModes = chainFrom(owner, modeId),
 ): unknown {
   if (depth > 20) return undefined;
   if (isVariableAlias(raw)) {
     const target = variableById.get(raw.id);
     if (!target) return undefined;
-    let targetMode = modeId;
-    if (target.variableCollectionId !== owner.variableCollectionId || target.valuesByMode[modeId] === undefined) {
-      // Same mode NAME in the target collection if it has one (matching how
-      // formatters resolve aliases), else that collection's default mode.
-      const names = modeNameRegistry.get(variableById);
-      const ownerModeName = names?.get(owner.variableCollectionId)?.get(modeId);
-      const sameName = ownerModeName
-        ? [...(names?.get(target.variableCollectionId)?.entries() ?? [])].find(([, n]) => n === ownerModeName)?.[0]
-        : undefined;
-      const defaults = defaultModeRegistry.get(variableById);
-      targetMode =
-        (sameName && target.valuesByMode[sameName] !== undefined ? sameName : undefined) ??
-        defaults?.get(target.variableCollectionId) ??
-        Object.keys(target.valuesByMode)[0];
-    }
-    return resolveFigmaValue(target.valuesByMode[targetMode], target, targetMode, variableById, depth + 1);
+    const targetMode = aliasTargetMode(target, owner, modeId, variableById, chain);
+    return resolveFigmaValue(target.valuesByMode[targetMode], target, targetMode, variableById, depth + 1, chain);
   }
   if (isComposedColor(raw)) {
-    const color = resolveFigmaValue(raw.color, owner, modeId, variableById, depth + 1);
-    const opacity = resolveFigmaValue(raw.opacity, owner, modeId, variableById, depth + 1);
+    const color = resolveFigmaValue(raw.color, owner, modeId, variableById, depth + 1, chain);
+    const opacity = resolveFigmaValue(raw.opacity, owner, modeId, variableById, depth + 1, chain);
     if (!isRgb(color) || typeof opacity !== "number") return undefined;
-    const baseAlpha = color.a ?? 1;
-    return { r: color.r, g: color.g, b: color.b, a: baseAlpha < 1 ? baseAlpha : Math.max(0, Math.min(1, opacity / 100)) };
+    return { r: color.r, g: color.g, b: color.b, a: composedAlpha(color.a, opacity) };
   }
   return raw;
 }
 
-function isVariableAlias(value: unknown): value is VariableAlias {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "type" in value &&
-    (value as { type: string }).type === "VARIABLE_ALIAS"
-  );
+/**
+ * Whether an alias (or a composed color's parts), followed through the file in
+ * the modes the conversion uses (aliasTargetMode), reaches a variable that
+ * isn't in it.
+ */
+function pointsOutside(
+  raw: unknown,
+  owner: FigmaVariable,
+  modeId: string,
+  variableById: Map<string, FigmaVariable>,
+  seen = new Set<string>(),
+  chain: ChainModes = chainFrom(owner, modeId),
+): boolean {
+  if (isComposedColor(raw)) {
+    return pointsOutside(raw.color, owner, modeId, variableById, seen, chain) || pointsOutside(raw.opacity, owner, modeId, variableById, seen, chain);
+  }
+  if (!isVariableAlias(raw)) return false;
+  const target = variableById.get(raw.id);
+  if (!target) return true;
+  const targetMode = aliasTargetMode(target, owner, modeId, variableById, chain);
+  const key = `${raw.id}|${targetMode}`;
+  if (seen.has(key)) return false;
+  seen.add(key);
+  return pointsOutside(target.valuesByMode[targetMode], target, targetMode, variableById, seen, chain);
 }
 
 /**
  * Convert Figma's `{r, g, b, a}` floats (0–1 range) to a hex string. Returns
  * `#RRGGBB` when alpha is 1 (or absent), `#RRGGBBAA` when alpha < 1.
  */
-function rgbaToHex(rgba: { r: number; g: number; b: number; a?: number }): string {
+export function rgbaToHex(rgba: { r: number; g: number; b: number; a?: number }): string {
   const r = clampByte(rgba.r);
   const g = clampByte(rgba.g);
   const b = clampByte(rgba.b);

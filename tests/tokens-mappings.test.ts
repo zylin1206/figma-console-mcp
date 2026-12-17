@@ -49,6 +49,7 @@ function mockConnector() {
   return {
     updates,
     getVariablesFromPluginUI: async () => figmaState(),
+    getVariables: async () => figmaState(),
     executeCodeViaUI: async (script: string) => {
       const marker = "const updates = ";
       const start = script.indexOf(marker) + marker.length;
@@ -64,7 +65,7 @@ function mockConnector() {
 
 function handlerFor(register: typeof registerImportTokensTool | typeof registerExportTokensTool, connector: any, remote: boolean) {
   let handler: (args: any) => Promise<any> = async () => undefined;
-  const server = { tool: (_n: string, _d: string, _s: any, h: any) => { handler = h; } };
+  const server = { registerTool: (_n: string, _cfg: any, h: any) => { handler = h; } };
   register(server as any, async () => connector, { isRemoteMode: remote });
   return async (args: any) => {
     const res = await handler(args);

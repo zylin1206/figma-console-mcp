@@ -18,7 +18,8 @@ Complete setup instructions for connecting Figma Console MCP to various AI clien
 | **Create, modify, and develop with AI** | [NPX Setup](#-npx-setup-recommended) (Recommended) | ~10 min |
 | **Design from Claude.ai, v0, Replit, or Lovable** | [Cloud Mode](#-cloud-mode-web-ai-clients) | ~5 min |
 | **Full capabilities with manual update control** | [Local Git Setup](#-local-git-setup-alternative) | ~15 min |
-| **Set up with OpenAI Codex** (GUI config) | [Codex Setup](#-openai-codex) | ~5 min |
+| **Set up with OpenAI Codex** (app, CLI, or IDE extension) | [Codex Setup](#-openai-codex) | ~5 min |
+| **Set up with Gemini CLI or Google Antigravity** | [Gemini CLI](#-gemini-cli) · [Antigravity](#-google-antigravity) | ~5 min |
 | **Just explore my design data** (read-only) | [Remote Mode](#-remote-mode-read-only-exploration) | ~2 min |
 
 ### ⚠️ Important: Capability Differences
@@ -36,9 +37,9 @@ Complete setup instructions for connecting Figma Console MCP to various AI clien
 | Console log streaming | ✅ | ❌ | ❌ |
 | Codebase → design system extraction (`figma_ds_*`) | ✅ | ❌ | ❌ |
 | Requires Node.js | Yes | No | No |
-| **Total tools available** | **121** | **96** after pairing | Read-only subset |
+| **Total tools available** | **158** | **127** after pairing | Read-only subset |
 
-> **Bottom line:** Remote mode is **read-only** until you pair the plugin. Cloud Mode adds **write access** (96 tools) without Node.js. Local (NPX/Git) has **everything** (121 tools) including real-time monitoring.
+> **Bottom line:** Remote mode is **read-only** until you pair the plugin. Cloud Mode adds **write access** (127 tools) without Node.js. Local (NPX/Git) has **everything** (158 tools) including real-time monitoring.
 
 ---
 
@@ -92,7 +93,7 @@ New to MCP servers, JSON configs, and terminal commands? These designer-friendly
 
 **Best for:** Anyone who wants full AI-assisted design and development capabilities with automatic updates.
 
-**What you get:** All 121 tools including design creation, variable management, component instantiation, design-to-code workflows, and Desktop Bridge plugin support.
+**What you get:** All 158 tools including design creation, variable management, component instantiation, design-to-code workflows, and Desktop Bridge plugin support.
 
 ### Prerequisites Checklist
 
@@ -104,27 +105,31 @@ Before starting, verify you have:
 
 ### Step 1: Get Your Figma Token (~2 min)
 
-1. Go to [Manage personal access tokens](https://help.figma.com/hc/en-us/articles/8085703771159-Manage-personal-access-tokens) in Figma Help
-2. Follow the steps to **create a new personal access token**
-3. Enter description: `Figma Console MCP`
-4. **Set the following scopes:**
+1. In Figma, open the account menu (top left of the file browser) → **Settings** → **Security** → **Personal access tokens** → **Generate new token** ([Figma Help](https://help.figma.com/hc/en-us/articles/8085703771159-Manage-personal-access-tokens))
+2. Enter a name: `Figma Console MCP`
+3. **Set the following scopes:**
 
 | Scope | Access | Why |
 |-------|--------|-----|
-| **File content** | ✅ Read only | Read design data, components, styles, and render images |
-| **Variables** | ✅ Read only | Read design tokens/variables (Enterprise plans only) |
-| **Comments** | ✅ Read and write | Read and post comments on files |
+| **File content** (`file_content:read`) | ✅ Read | Files, nodes, and rendered images |
+| **File versions** (`file_versions:read`) | ✅ Read | Version history, changelogs, and version diffs |
+| **Library content** (`library_content:read`) | ✅ Read | A file's components, component sets, and styles (component search, design system kit, docs) |
+| **Library assets** (`library_assets:read`) | ✅ Read | Looking up a published component or component set by key |
+| **Comments** (`file_comments:read`, `file_comments:write`) | ✅ Read and write | Reading, posting, and deleting comments |
+| **Current user** (`current_user:read`) | ✅ Read | Lets Cloud Mode confirm your token. Optional for Local Mode |
+| **Variables** (`file_variables:read`) | ✅ Read | Variables over the REST API. **Enterprise plans only**, and optional: every plan reads variables through the Desktop Bridge plugin |
+| **Code Connect** (`code_connect:write`) | ✅ Write | Publish, preview and unpublish Code Connect from your repo (Local Mode; optional). See [Code Connect](/code-connect) |
 
-> 💡 **No other scopes are needed.** Leave Webhooks, Dev resources, and Library analytics as "No access".
+> 💡 **No other scopes are needed**, and Code Connect: Write only if you publish Code Connect. Leave Webhooks, Dev resources, Library analytics, and the rest as "No access". A tool that needs a scope you didn't grant fails with a **403** naming the request; see [Troubleshooting](/troubleshooting#403-forbidden-from-the-figma-api). Scope reference: [Figma REST API scopes](https://developers.figma.com/docs/rest-api/scopes/).
 
-5. Click **"Generate token"**
-6. **Copy the token immediately** — you won't see it again!
+4. Click **"Generate token"**
+5. **Copy the token immediately** — you won't see it again!
 
 > 💡 Your token starts with `figd_` — if it doesn't, something went wrong.
 
 ### Step 2: Configure Your MCP Client (~3 min)
 
-> 💡 **Using OpenAI Codex?** Skip to the dedicated [Codex setup section](#-openai-codex) — it uses a graphical interface instead of JSON config files.
+> 💡 **Using OpenAI Codex, Gemini CLI, or Google Antigravity?** They use their own config formats: see [OpenAI Codex](#-openai-codex), [Gemini CLI](#-gemini-cli), or [Google Antigravity](#-google-antigravity).
 
 #### Claude Code (CLI)
 
@@ -190,6 +195,12 @@ Find your client's MCP config file and add:
 
 4. **Save the file**
 
+<Tip>
+**Optional: `FIGMA_TOOLSETS`.** Since v2.0 the server lists a core set of tools and the AI switches on more (variables, parity, docs…) when a task needs them, which keeps every message far lighter. Add `"FIGMA_TOOLSETS": "variables,parity"` to `env` to preload the toolsets you always use, or `"all"` to list every tool as in 1.x. Scripts that call tools by name need `all` or the matching toolset.
+
+**Optional: `FIGMA_CODE_CONNECT_ROOT`.** The absolute path of the repository the [Code Connect](/code-connect) tools work in when a call doesn't pass `repoRoot`.
+</Tip>
+
 ### Step 3: Connect to Figma Desktop (~2 min)
 
 #### Install the Desktop Bridge Plugin
@@ -207,7 +218,7 @@ The Desktop Bridge Plugin connects via WebSocket — no special Figma launch fla
 
 > **About plugin updates.** Figma caches plugin files (`code.js` and `ui.html`) at the application level. The MCP server keeps the stable path at `~/.figma-console-mcp/plugin/` in sync with the running build on every startup, but Figma uses its cached copy until you re-import.
 >
-> **Re-importing is _required_ only when the release notes call it out** (typically when the plugin adds a new method the server needs — e.g. v1.22.4 and v1.10.0). The plugin files last changed in v1.39.0; if your imported plugin predates that, re-import once. The plugin shows an update banner when the server bundles a newer plugin than the one running. For wire-compatible upgrades, re-importing is optional and only refreshes plugin-side cosmetic touches (status-pill copy, `pluginVersion` reporting). When you do re-import: Plugins → Manage plugins → re-import `~/.figma-console-mcp/plugin/manifest.json`.
+> **Re-importing is _required_ only when the release notes call it out** (typically when the plugin adds a new method the server needs — e.g. v1.22.4 and v1.10.0). The plugin files last changed in v1.41.5; if your imported plugin predates that, re-import once. The plugin shows an update banner when the server bundles a newer plugin than the one running. For wire-compatible upgrades, re-importing is optional and only refreshes plugin-side cosmetic touches (status-pill copy, `pluginVersion` reporting). When you do re-import: Plugins → Manage plugins → re-import `~/.figma-console-mcp/plugin/manifest.json`.
 
 > **Alternative path:** If `~/.figma-console-mcp/plugin/` doesn't exist yet (first run), you can find the path by running `npx figma-console-mcp@latest --print-path` or checking the `pluginPath` field in `figma_get_status`.
 
@@ -221,6 +232,8 @@ Multiple MCP clients (e.g., Claude Desktop Chat + Code tabs, Claude + Cursor) ar
 - The plugin connects to **all** active servers simultaneously
 - Orphaned server processes from closed tabs are automatically detected and terminated on startup
 - No manual port management needed (the plugin scans the whole range automatically)
+
+To have several clients share **one** server instead, start it with `FIGMA_MCP_HTTP_PORT=9300` (any free port outside 9223–9232, and not 3845, which Figma's Dev Mode MCP uses). It then also serves MCP at `http://127.0.0.1:9300/mcp`; add that URL to each client as a Streamable HTTP server, e.g. `claude mcp add --transport http figma-console-shared http://127.0.0.1:9300/mcp`. It accepts loopback requests only; set `FIGMA_MCP_HTTP_TOKEN` to require a bearer token as well.
 
 ### Step 4: Restart Your MCP Client (~1 min)
 
@@ -254,7 +267,7 @@ Create a simple frame with a blue background
 
 **Best for:** Users who want more control over when updates happen, or developers who want to contribute to the project.
 
-**What you get:** Same 121 tools as NPX. Updates are manual — you pull and rebuild when you're ready.
+**What you get:** Same 158 tools as NPX. Updates are manual — you pull and rebuild when you're ready.
 
 ### Prerequisites
 
@@ -361,7 +374,7 @@ Then restart Claude Desktop.
 
 **Best for:** Claude.ai, v0, Replit, Lovable, and any MCP-capable web platform that needs to create and modify Figma designs.
 
-**What you get:** 96 tools — full write access (create frames, components, variables, edit designs) plus REST API reads, design system extraction, comments, version history, slides, FigJam, and annotations. This is Remote Mode upgraded with the Cloud Write Relay.
+**What you get:** 127 tools — full write access (create frames, components, variables, edit designs) plus REST API reads, design system extraction, comments, version history, slides, FigJam, and annotations. This is Remote Mode upgraded with the Cloud Write Relay.
 
 **What you don't get vs Local:** Real-time selection tracking, document change monitoring, and console log streaming (these require a local WebSocket connection).
 
@@ -424,6 +437,9 @@ How to add this depends on your platform:
 - ✅ Clone, delete, and rename nodes
 - ✅ Set fills, strokes, and text content
 - ✅ Set image fills on nodes
+- ✅ Import SVG icons and images from inline data (SVG markup, base64 images), and export assets inline or as Figma-hosted links
+- ✅ Generate Code Connect files, map instances to code snippets and audit Code Connect, from file contents you pass (nothing is written)
+- ✅ Import public web pages and HTML strings as editable frames bound to your tokens (`figma_import_html`, with a daily per-user limit)
 - ✅ Read design data, take screenshots, extract design systems
 
 ### What's Local-Only (Not Available in Cloud Mode)
@@ -431,7 +447,9 @@ How to add this depends on your platform:
 - ❌ Real-time selection tracking
 - ❌ Document change monitoring
 - ❌ Console log streaming
-- ❌ MCP Apps (Token Browser, Design System Dashboard)
+- ❌ Importing SVG and image files and folders from disk, and writing export files ([Import & Export](/import-export))
+- ❌ Reading and writing Code Connect files in your repo, and running your repo's Code Connect CLI to preview, publish or unpublish ([Code Connect](/code-connect))
+- ❌ Importing localhost, LAN and other private-address pages, `file://` pages, and signed-in pages through your own Chrome ([Web pages and HTML](/import-export#web-pages-and-html))
 
 ### Tips
 
@@ -579,7 +597,7 @@ Create `.vscode/mcp.json` in your project:
 
 ## 🧠 OpenAI Codex
 
-OpenAI Codex uses a graphical interface for MCP server configuration instead of JSON files. This makes setup straightforward — just fill in the fields.
+The Codex app, the Codex CLI, and the Codex IDE extension share one MCP configuration (`~/.codex/config.toml`), so adding the server in any of them makes it available in all three. Use whichever is easiest: the app's form, one CLI command, or the config file. ([Codex MCP docs](https://developers.openai.com/codex/mcp))
 
 <iframe
   width="100%"
@@ -593,18 +611,25 @@ OpenAI Codex uses a graphical interface for MCP server configuration instead of 
 
 ### Prerequisites
 
-- [OpenAI Codex desktop app](https://openai.com/codex/get-started/) installed
+- [OpenAI Codex](https://openai.com/codex/get-started/) (app, CLI, or IDE extension) installed
 - Node.js 18+ installed
 - Figma Desktop installed
 - Figma Personal Access Token ([get one](#step-1-get-your-figma-token-2-min))
 
 ### Step 1: Add the MCP Server (~2 min)
 
-1. Open Codex and go to **Settings** (gear icon in the sidebar)
-2. Click **Settings** again in the submenu
-3. Select **MCP servers** from the left sidebar
-4. Click **"Add MCP Server"** (or create a new server)
-5. Fill in the fields:
+**Option A: Codex CLI (one command)**
+
+```bash
+codex mcp add figma-console --env FIGMA_ACCESS_TOKEN=figd_YOUR_TOKEN_HERE --env ENABLE_MCP_APPS=true -- npx -y figma-console-mcp@latest
+```
+
+Then raise the timeouts as shown in Option C. The defaults are too short for this server.
+
+**Option B: Codex app or IDE extension**
+
+1. Open **Settings** → **MCP servers** → **Add server** (in the IDE extension: gear menu → **MCP servers** → **Add server**)
+2. Choose **STDIO** and fill in the fields:
 
 | Field | Value |
 |-------|-------|
@@ -614,7 +639,7 @@ OpenAI Codex uses a graphical interface for MCP server configuration instead of 
 | **Environment variables** | `FIGMA_ACCESS_TOKEN` = `figd_YOUR_TOKEN_HERE` |
 | **Environment variables** | `ENABLE_MCP_APPS` = `true` |
 
-6. Click **Save**
+3. Click **Save**, then **Restart** (in the IDE extension, **Restart extension**)
 
 Here's what the completed configuration looks like:
 
@@ -624,13 +649,29 @@ Here's what the completed configuration looks like:
 
 > 💡 **Tip:** The Codex UI adds arguments one at a time. Click **"+ Add argument"** after entering `-y` to add the second argument `figma-console-mcp@latest`.
 
+**Option C: Edit `~/.codex/config.toml`**
+
+```toml
+[mcp_servers.figma-console]
+command = "npx"
+args = ["-y", "figma-console-mcp@latest"]
+startup_timeout_sec = 60   # default 10; the first npx download can take longer
+tool_timeout_sec = 300     # default 60; figma_execute and large file reads can run longer
+
+[mcp_servers.figma-console.env]
+FIGMA_ACCESS_TOKEN = "figd_YOUR_TOKEN_HERE"
+ENABLE_MCP_APPS = "true"
+```
+
+> 💡 **Keep the token out of the file:** replace the `env` table with `env_vars = ["FIGMA_ACCESS_TOKEN"]` to forward the variable from your shell instead. For a single project, put the same block in `.codex/config.toml` in that (trusted) project.
+
 ### Step 2: Connect to Figma Desktop
 
 Same as [NPX Step 3](#step-3-connect-to-figma-desktop-2-min) above — install the Desktop Bridge Plugin in Figma.
 
 ### Step 3: Test It
 
-Start a new thread in Codex and try:
+Check the server is listed with `codex mcp list` (or `/mcp` inside Codex), then start a new thread and try:
 
 ```
 Use the Figma Console connector to check Figma status
@@ -640,7 +681,91 @@ If the Desktop Bridge plugin isn't running yet, the server will connect but repo
 
 ### Equivalent JSON Config
 
-For reference, the Codex GUI fields map directly to the [NPX JSON configuration](#step-2-configure-your-mcp-client-3-min) used by other MCP clients like Claude Desktop, Cursor, and Windsurf.
+For reference, the Codex fields map directly to the [NPX JSON configuration](#step-2-configure-your-mcp-client-3-min) used by other MCP clients like Claude Desktop, Cursor, and Windsurf.
+
+---
+
+## 💎 Gemini CLI
+
+> **Note:** On June 18, 2026, Google replaced Gemini CLI with [Antigravity CLI](#-google-antigravity) for free-tier and Google One accounts. Gemini CLI still works with paid API keys and Gemini Code Assist Standard/Enterprise licenses. If you've moved to Antigravity, use the [Antigravity section](#-google-antigravity). The first time you run `agy`, it offers to import your Gemini CLI settings, including MCP servers. ([Gemini CLI MCP docs](https://geminicli.com/docs/tools/mcp-server/))
+
+### Step 1: Add the MCP Server
+
+**Option A: CLI command**
+
+```bash
+gemini mcp add -s user -e FIGMA_ACCESS_TOKEN=figd_YOUR_TOKEN_HERE -e ENABLE_MCP_APPS=true figma-console npx -y figma-console-mcp@latest
+```
+
+`-s user` makes it available in every project. Without it, `gemini mcp add` writes to the current project's `.gemini/settings.json`.
+
+**Option B: Edit `~/.gemini/settings.json`**
+
+```json
+{
+  "mcpServers": {
+    "figma-console": {
+      "command": "npx",
+      "args": ["-y", "figma-console-mcp@latest"],
+      "env": {
+        "FIGMA_ACCESS_TOKEN": "$FIGMA_ACCESS_TOKEN",
+        "ENABLE_MCP_APPS": "true"
+      }
+    }
+  }
+}
+```
+
+`"$FIGMA_ACCESS_TOKEN"` reads the token from your shell environment. You can also paste the token itself. Gemini CLI's default tool timeout (10 minutes) is long enough, so no `timeout` is needed.
+
+### Step 2: Connect to Figma Desktop
+
+Same as [NPX Step 3](#step-3-connect-to-figma-desktop-2-min): run the Desktop Bridge plugin in your Figma file.
+
+### Step 3: Test It
+
+Restart Gemini CLI and run `/mcp`; `figma-console` should show as **CONNECTED** with its tools. (`gemini mcp list` does the same from the shell, and only shows stdio servers as connected inside a [trusted folder](https://geminicli.com/docs/tools/mcp-server/).) Then ask: *"Check Figma status."*
+
+> 💡 Keep the server name free of underscores (`figma-console`, not `figma_console`): Gemini CLI names tools `mcp_<server>_<tool>` and splits on the first underscore.
+
+---
+
+## 🛸 Google Antigravity
+
+The Antigravity IDE, Antigravity CLI (`agy`), and the Antigravity app read the same MCP config file, so adding the server once covers all three. ([Antigravity MCP docs](https://antigravity.google/docs/mcp/))
+
+### Step 1: Add the MCP Server
+
+1. Open the config:
+   - **IDE:** click **…** at the top of the agent panel → **MCP Servers** → **Manage MCP Servers** → **View raw config**
+   - **Or** edit the file directly: `~/.gemini/config/mcp_config.json` (all projects), or `.agents/mcp_config.json` in a workspace (that project only)
+2. Add the server:
+
+```json
+{
+  "mcpServers": {
+    "figma-console": {
+      "command": "npx",
+      "args": ["-y", "figma-console-mcp@latest"],
+      "env": {
+        "FIGMA_ACCESS_TOKEN": "figd_YOUR_TOKEN_HERE",
+        "ENABLE_MCP_APPS": "true"
+      },
+      "timeoutSeconds": 300
+    }
+  }
+}
+```
+
+`timeoutSeconds: 300` raises the per-tool-call limit from Antigravity's default of 180 seconds, so long `figma_execute` scripts aren't cut off.
+
+### Step 2: Connect to Figma Desktop
+
+Same as [NPX Step 3](#step-3-connect-to-figma-desktop-2-min): run the Desktop Bridge plugin in your Figma file.
+
+### Step 3: Test It
+
+In Antigravity CLI, run `/mcp` to see the server's status and reload configs. In the IDE, reopen **MCP Servers** to confirm `figma-console` lists its tools. Antigravity asks before running MCP tools until you allow them (for example `mcp(figma-console/*)` in your permissions policy). Then ask: *"Check Figma status."*
 
 ---
 
@@ -738,11 +863,25 @@ If Claude Desktop doesn't see your MCP server:
 
 ## Optional: Enable MCP Apps
 
-MCP Apps provide interactive UI experiences like the Token Browser and Design System Dashboard. As of v1.10.0, `ENABLE_MCP_APPS=true` is included in the default configuration examples above.
+MCP Apps provide interactive UI experiences like the Token Browser and Design System Dashboard. They're on by default, and their tools are listed only to clients that can render apps. The `ENABLE_MCP_APPS=true` in the examples above is optional; set it to `false` to turn the apps off. See [MCP Apps](/mcp-apps).
 
-If you set up before v1.10.0, add `"ENABLE_MCP_APPS": "true"` to the `env` section of your MCP config.
+> **Note:** MCP Apps render only in clients that support the [MCP Apps extension](https://modelcontextprotocol.io/extensions/apps/overview).
 
-> **Note:** MCP Apps require a client with [ext-apps protocol](https://github.com/anthropics/anthropic-cookbook/tree/main/misc/model_context_protocol/ext-apps) support.
+---
+
+## Optional: Web Page Import Settings
+
+`figma_import_html` works in Local Mode with no settings: it uses the Chrome, Chromium, Edge or Brave already on your computer. These optional variables go in the same `env` section of your MCP config:
+
+| Variable | What it does |
+|---|---|
+| `FIGMA_HTML_IMPORT_BROWSER` | The browser executable to use, when the one found automatically isn't the one you want (`CHROME_PATH` and `PUPPETEER_EXECUTABLE_PATH` are read too) |
+| `FIGMA_HTML_IMPORT_BROWSER_ARGS` | Extra Chrome switches, space-separated (for example `--lang=de-DE`). Switches that would change how the capture browser is controlled or isolated are ignored, with a warning |
+| `FIGMA_HTML_IMPORT_FILE_ROOTS` | Absolute folders (separated by `:`, or `;` on Windows) whose files may be imported as `file://` URLs. Off when unset |
+| `FIGMA_HTML_IMPORT_CDP_URL` | Attach mode: capture signed-in pages in your own Chrome, started with `--remote-debugging-port=9222` and a separate profile (for example `http://127.0.0.1:9222`). Loopback addresses only |
+| `FIGMA_HTML_IMPORT_CDP_ALLOW_ACTIONS` | With attach mode, `1` allows `click`, `type` and `press` actions in that signed-in session (off by default) |
+
+Restart the MCP server after changing them. Cloud Mode needs none of these; a self-hosted Worker has its own two settings (`HTML_IMPORT_CLOUD`, `HTML_IMPORT_DAILY_LIMIT`), described in [Self-Hosting](/self-hosting). See [Web pages and HTML](/import-export#web-pages-and-html) for the full guide.
 
 ---
 

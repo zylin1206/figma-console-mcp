@@ -65,6 +65,7 @@ flowchart TB
 flowchart TB
     AI[AI Assistant]
     AI -->|stdio| SERVER[Local MCP Server]
+    OTHER[Other local MCP clients] -.->|"HTTP /mcp (opt-in)"| SERVER
 
     SERVER --> REST[REST Client]
     SERVER --> WS[WebSocket Server]
@@ -79,11 +80,12 @@ flowchart TB
 - **WebSocket + HTTP** — via Desktop Bridge Plugin on ports 9223–9232. No debug flags needed. Supports real-time selection tracking, document change monitoring, and console capture.
 - The server tries port 9223 first, then automatically falls back through ports 9224–9232 if another instance is already running. Orphaned processes are automatically detected and terminated on startup.
 - The HTTP server on the same port exposes `/health` for liveness checks.
-- All 121 tools work through the WebSocket transport.
+- All 158 tools work through the WebSocket transport.
+- **Optional MCP over HTTP** — with `FIGMA_MCP_HTTP_PORT` set, the server also serves MCP (Streamable HTTP) at `http://127.0.0.1:<port>/mcp`, so other local clients can share its plugin connection. Off by default; see [Sharing one server over HTTP](#sharing-one-server-over-http).
 
 **Plugin distribution:**
 - The Desktop Bridge plugin ships as `manifest.json`, `code.js`, and `ui.html` — the full UI (~60 KB) is loaded directly by Figma at plugin-open time (no bootloader fetch).
-- Plugin files are copied to `~/.figma-console-mcp/plugin/` on server startup so users have a stable import path; the MCP server keeps the copy in sync with the running build.
+- Plugin files are copied to `~/.figma-console-mcp/plugin/` on server startup so users have a stable import path; the MCP server keeps the copy in sync with the running build, writing only the files that differ. With servers of different builds on one machine, the folder holds the files of the one that started last, and the others say so in `figma_get_status` (`pluginPathWarning`).
 - Updating the plugin code requires re-importing `manifest.json` in Figma (Plugins → Manage plugins → re-import) because Figma caches plugin files at the application level. Closing and reopening the plugin window is enough for most edits; a full Figma restart is rarely needed.
 
 **Capabilities:**
@@ -101,10 +103,10 @@ flowchart TB
 
 ### MCP Server Core (`src/local.ts`)
 
-The main server implements the Model Context Protocol with stdio transport for local mode.
+The main server implements the Model Context Protocol with stdio transport for local mode, plus an optional Streamable HTTP endpoint (`src/core/http-transport.ts`).
 
 **Key Responsibilities:**
-- Tool registration (121 tools in Local Mode, 95 in Cloud Mode)
+- Tool registration (158 tools in Local Mode, 102 in Cloud Mode)
 - Request routing and validation
 - Figma API client management
 - Desktop Bridge communication via WebSocket
@@ -200,11 +202,23 @@ See [Cloud Write Relay](#cloud-write-relay) for full details.
 
 Multiple MCP server processes can run simultaneously (e.g., Claude Desktop Chat tab, Code tab, Cursor, etc.). Each server binds to the first available port in the range 9223–9232. The Desktop Bridge Plugin scans all ports in the range and connects to every active server.
 
+Each server writes a port file (`~/.figma-console-mcp/ports/figma-console-mcp-<port>.json`, plus a copy in the OS temp dirs, where servers up to 2.5.1 keep theirs) with its PID, a 30-second heartbeat, the time of its last tool call (`lastToolCall`) and, when enabled, its HTTP endpoint (`mcpHttpUrl`). When all ten ports are taken, a new server ends the **least recently used** server, never one started or used in the last two minutes (v1.42.1).
+
+#### Sharing one server over HTTP
+
+With `FIGMA_MCP_HTTP_PORT` set (v1.44.0), the server also accepts MCP over Streamable HTTP at `http://127.0.0.1:<port>/mcp`. Clients on 2025-era protocols get a session with its own `McpServer`, as each stdio client gets its own process; sessions end when the client ends them, after 30 minutes idle, or (least recently used first) past 32 open. Clients on protocol 2026-07-28 are sessionless: each request is served by a fresh `McpServer`. Every server lists the core tools plus the toolsets switched on in this process (`figma_enable_toolsets` or `FIGMA_TOOLSETS`), so on a shared HTTP server one client enabling a toolset enables it for all of them. All of them share the one WebSocket bridge and its caches.
+
+Only loopback is served: the endpoint binds `127.0.0.1`, rejects any `Host` that isn't localhost (DNS rebinding), and rejects browser `Origin`s other than localhost pages. `FIGMA_MCP_HTTP_TOKEN` adds a bearer token. If the port is taken, the endpoint stays off and `figma_get_status` reports why; stdio is unaffected.
+
+#### Timed-out commands
+
+Figma can't stop a running plugin script, so a timed-out request may still be running. The server remembers timed-out requests for 15 minutes. If a second request times out behind one that's still unanswered, it marks that file as busy, and later commands to the file fail immediately with a "still busy" message instead of queuing (v1.42.1). The busy state clears when the late reply arrives, when the plugin reconnects, or after 10 minutes.
+
 #### Transport Detection
 
 The MCP server checks if a WebSocket client is connected (instant, under 1ms). If connected, commands route through WebSocket. If no client is connected, setup instructions are returned.
 
-All 121 tools work through the WebSocket transport.
+All 158 tools work through the WebSocket transport.
 
 ---
 
@@ -290,6 +304,39 @@ sequenceDiagram
     M-->>A: Logs
     A-->>U: Display
 ```
+
+### Web Page Import Flow
+
+`figma_import_html` renders the page in a real browser on the server side and builds the result through the same Desktop Bridge plugin as every other write tool. The plugin needs no new code or message types: the server sends generated scripts through the existing `EXECUTE_CODE` path.
+
+```mermaid
+sequenceDiagram
+    participant A as AI
+    participant M as MCP
+    participant C as Chrome
+    participant B as Bridge
+    participant F as Figma
+
+    A->>M: figma_import_html()
+    M->>B: Probe script (file, page, tokens)
+    B-->>M: Design file, variables, styles
+    M->>C: Launch, load page (CDP)
+    C-->>M: DOM snapshot, styles, images
+    M->>M: Layout check, token match, layer plan
+    M->>B: Build scripts (chunked)
+    B->>F: Create frames
+    F-->>B: Node ids
+    B-->>M: Built
+    M-->>A: Frames, tokens, warnings
+```
+
+1. **Probe.** A plugin script checks that the active file is a Design file and reads its local variables, text styles and effect styles. It changes nothing in the file unless the call opts in to library variables, which Figma can only read by importing them. A probe failure stops the import before any browser starts.
+2. **Capture.** Local Mode launches the installed Chrome, Chromium, Edge or Brave headless, with a new temporary profile, and drives it over the Chrome DevTools Protocol on a pipe (`--remote-debugging-pipe`), never a debugging port. Attach mode connects to your own Chrome instead. Cloud Mode opens a page in Cloudflare Browser Rendering through `@cloudflare/puppeteer` and drives it with the same CDP code. Every request goes through request interception (`Fetch`) for the URL policy and, in Cloud Mode, the private-address check.
+3. **Read the page.** The collector runs in an isolated JavaScript world, so page scripts can't change what it reads. Boxes and computed styles come from Chrome (`DOMSnapshot.captureSnapshot`), and the CSS custom properties behind values from Chrome's cascade (`CSS.getMatchedStylesForNode`).
+4. **Plan.** On the server: each container's auto layout is simulated and kept only if it reproduces the rendered positions, values are matched to the file's tokens, and the result becomes a list of build operations.
+5. **Build.** The operations go to the plugin in chunks, each a fixed script whose page-derived text travels only inside a JSON string literal. A failed build is removed unless `onError: "keep"`.
+
+The browser is closed and its profile deleted on every exit path. See [Security](/security#web-page-capture) for the isolation and URL rules.
 
 ---
 
@@ -466,7 +513,10 @@ figma-console-mcp/
 ├── src/
 │   ├── local.ts                          # Main MCP server (local mode)
 │   ├── index.ts                          # Cloudflare Workers entry (remote mode)
+│   ├── cloud-html-capture.ts             # Web page capture in Browser Rendering (Cloud)
 │   ├── core/
+│   │   ├── html-import-tools.ts          # figma_import_html registration
+│   │   ├── html-import/                  # Capture pipeline (cdp/, local/ Node-only)
 │   │   ├── cloud-websocket-relay.ts      # PluginRelayDO Durable Object
 │   │   ├── cloud-websocket-connector.ts  # CloudWebSocketConnector (IFigmaConnector)
 │   │   ├── write-tools.ts               # Shared write tool registration

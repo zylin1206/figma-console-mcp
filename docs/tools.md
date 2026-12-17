@@ -1,13 +1,13 @@
 ---
 title: "Tools Reference"
-description: "Complete API reference for all 121 MCP tools, including parameters, return values, and usage examples."
+description: "Complete API reference for all 158 MCP tools, including parameters, return values, and usage examples."
 ---
 
 # Available Tools - Detailed Documentation
 
 This guide provides detailed documentation for each tool, including when to use them and best practices.
 
-> **Note:** Local Mode (NPX/Git) provides **121 tools** with full read/write capabilities and real-time monitoring. Remote Mode is **read-only** until paired, and provides **96 tools** (including full write access) when paired with the Desktop Bridge plugin via Cloud Relay. Tools marked "Local" in the table below require Local Mode. Tools marked "Local / Cloud" work in both Local Mode and Cloud Mode (after pairing). Tools marked "All" are listed on every endpoint except Cloud Mode's `/mcp` endpoint, which omits the console, screenshot, navigation, status, and reload tools. Those run a headless browser session that only the `/sse` endpoint keeps open.
+> **Note:** Local Mode (NPX/Git) provides **158 tools** with full read/write capabilities and real-time monitoring. Remote Mode is **read-only** until paired, and provides **127 tools** (including full write access) when paired with the Desktop Bridge plugin via Cloud Relay. Tools marked "Local" in the table below require Local Mode. Tools marked "Local / Cloud" work in both Local Mode and Cloud Mode (after pairing). Tools marked "All" are listed on every endpoint except Cloud Mode's `/mcp` endpoint, which omits the console, screenshot, navigation, status, and reload tools. Those run a headless browser session that only the `/sse` endpoint keeps open.
 
 ## Quick Reference
 
@@ -21,11 +21,23 @@ This guide provides detailed documentation for each tool, including when to use 
 | **📋 Console** | `figma_get_console_logs` | Retrieve console logs with filters | All |
 | | `figma_watch_console` | Stream logs in real-time | All |
 | | `figma_clear_console` | Clear log buffer | All |
-| **🔍 Debugging** | `figma_take_screenshot` | Capture UI screenshots | All |
+| **🔍 Debugging** | `figma_take_screenshot` | Export an image of a page or node (plugin first, REST fallback) | All |
 | | `figma_reload_plugin` | Reload current page | All |
 | | `figma_capture_screenshot` | Render a node from the plugin runtime (reflects unsaved changes) | Local / Cloud |
 | **👁️ Real-Time Awareness** | `figma_get_selection` | Get the nodes currently selected in Figma | Local |
 | | `figma_get_design_changes` | Get buffered document-change events | Local |
+| **🧰 Toolsets** | `figma_enable_toolsets` | Switch on a toolset (inspect, variables, components, parity, docs…); the client refreshes its tool list | Local |
+| | `figma_call` | Run a non-destructive tool from an enabled toolset by name, for clients that don't refresh their list | Local |
+| **✅ Design-System Adherence** | `figma_resolve_components` | Map the UI a request needs to real components; what the system lacks comes back as an explained `GAP:` note to place where it belongs | Local / Cloud |
+| | `figma_audit_adherence` | Score a generated frame: components vs. hand-built look-alikes, tokens vs. hardcoded values | Local / Cloud |
+| | `figma_audit_code_adherence` | Score generated code: system components and tokens vs. re-implementations and literals | Local / Cloud |
+| | `figma_bind_tokens` | Bind spacing, radius, size and type to existing variables; apply text/effect styles by name | Local / Cloud |
+| | `figma_check_library_parity` | Pair a Figma component library with its code library; list what exists on only one side | Local / Cloud |
+| **🔗 Dev Resources & Usage** | `figma_manage_dev_resources` | List, add, edit or delete the code, Storybook and docs links on components | Local / Cloud |
+| | `figma_find_usages` | Where a style, variable (including through aliases) or component is used | Local / Cloud |
+| | `figma_get_library_analytics` | Library usage across the org: instances, unused assets, detach rates (Enterprise) | Local |
+| | `figma_extend_library_collection` | Create an extended collection from a library or local collection (Enterprise) | Local / Cloud |
+| | `figma_reset_variable_override` | Put a variable in an extended collection back to its inherited value, in one mode or all (Enterprise) | Local / Cloud |
 | **🔁 Token Sync** | `figma_export_tokens` | Export Figma variables to DTCG JSON + CSS (replaces Style Dictionary) | Local / Cloud |
 | | `figma_import_tokens` | Push code-side token edits back to Figma (diff-aware merge) | Local / Cloud |
 | **🧬 Design System Extraction** | `figma_ds_analyze` | Scan production codebase(s): component inventory, classification, architecture | Local |
@@ -43,7 +55,7 @@ This guide provides detailed documentation for each tool, including when to use 
 | | `figma_get_file_data` | File structure with verbosity control | All |
 | | `figma_get_file_for_plugin` | File data optimized for plugins | All |
 | | `figma_get_design_system_kit` | **Full design system in one call** (tokens, components, styles, visual specs) | All |
-| | `figma_audit_design_system_report` | **Scored six-category health audit** with per-finding remediation, chunked drill-down, live-first data | Local |
+| | `figma_audit_design_system_report` | **Scored six-category health audit** with per-finding remediation, chunked drill-down, live-first data | Local / Cloud |
 | | `figma_get_design_system_summary` | Overview of design system | Local |
 | | `figma_get_token_values` | Get variable values by mode | Local |
 | **✏️ Design Creation** | `figma_execute` | Run Figma Plugin API code | Local / Cloud |
@@ -56,6 +68,14 @@ This guide provides detailed documentation for each tool, including when to use 
 | | `figma_append_to_slot` | **Populate an instance's slot** — clone a node or create content | Local / Cloud |
 | | `figma_reset_slot` | Clear a slot's content on an instance | Local / Cloud |
 | | `figma_add_slot_property` | Retrofit an existing frame as a slot (manual SLOT binding) | Local / Cloud |
+| **🎬 Motion** | `figma_get_animations` | Read a layer's animations, keyframes, timeline and token bindings | Local / Cloud |
+| | `figma_apply_animation` | **Animate a layer** with a preset, custom style or keyframes; bind easing/duration to tokens | Local / Cloud |
+| | `figma_remove_animation` | Remove an animation style, a keyframe track, or all | Local / Cloud |
+| | `figma_manage_animation_styles` | List presets; create, update and delete custom animation styles | Local / Cloud |
+| | `figma_export_animation` | Export an animated frame as MP4, GIF or WebM | Local / Cloud |
+| **🧱 Code Layers** | `figma_get_code_layers` | Find code layers on a page or across the file | Local / Cloud |
+| **✨ Shaders** | `figma_list_shaders` | List shaders in the file and your libraries, with each property's name and type | Local / Cloud |
+| | `figma_apply_shader` | **Apply a shader or change its properties by name** on fills, strokes or effects | Local / Cloud |
 | **🧩 Components** | `figma_search_components` | Find components by name (local + library) | Local |
 | | `figma_get_library_components` | Discover components from published libraries | Local |
 | | `figma_get_library_component_by_key` | **Resolve any component key to full props + variants + visual specs** — no library URL needed | Local / Cloud |
@@ -64,9 +84,9 @@ This guide provides detailed documentation for each tool, including when to use 
 | | `figma_set_instance_properties` | Set TEXT, BOOLEAN, INSTANCE_SWAP, and VARIANT properties on an instance | Local / Cloud |
 | **📚 Shared Library Variables** | `figma_get_library_variables` | List variables from subscribed libraries (no Enterprise plan needed) | Local / Cloud |
 | | `figma_import_library_variable` | Import a library variable into the current file | Local / Cloud |
-| | `figma_add_component_property` | Add component property | Local / Cloud |
-| | `figma_edit_component_property` | Edit component property | Local / Cloud |
-| | `figma_delete_component_property` | Remove component property | Local / Cloud |
+| **🏷️ Component Properties** | `figma_add_component_property` | Add a BOOLEAN, TEXT, INSTANCE_SWAP, VARIANT or SLOT property | Local / Cloud |
+| | `figma_edit_component_property` | Rename a property or change its default | Local / Cloud |
+| | `figma_delete_component_property` | Remove a property | Local / Cloud |
 | **🔧 Variables** | `figma_create_variable_collection` | Create collections with modes | Local / Cloud |
 | | `figma_create_variable` | Create new variables | Local / Cloud |
 | | `figma_update_variable` | Update variable values | Local / Cloud |
@@ -80,7 +100,13 @@ This guide provides detailed documentation for each tool, including when to use 
 | | `figma_setup_design_tokens` | Create collection + modes + variables atomically | Local / Cloud |
 | **🔍 Design-Code Parity** | `figma_check_design_parity` | Compare Figma specs vs code implementation | All |
 | | `figma_generate_component_doc` | Generate component documentation from Figma + code, with optional Figma version + git history | All |
-| **💬 Comments** | `figma_get_comments` | Get comments on a Figma file | All |
+| **🔗 Code Connect** | `figma_generate_code_connect` | **Generate Code Connect files from your real code components**: props, variants and value mapping, never an invented prop. Cloud Mode returns the content | Local / Cloud |
+| | `figma_get_code_connect_map` | Map the instances in a frame or selection to your code components, with snippets rendered from each instance's values | Local / Cloud |
+| | `figma_audit_code_connect` | Coverage and drift of Code Connect against a library, with a pass/fail status for CI | Local / Cloud |
+| | `figma_preview_code_connect` | Figma-rendered snippets through your repo's Code Connect CLI | Local |
+| | `figma_publish_code_connect` | Publish Code Connect with your repo's CLI: dry run, then a confirmed publish | Local |
+| | `figma_unpublish_code_connect` | Remove published Code Connect, with the same dry run and confirmation | Local |
+| **💬 Comments** | `figma_get_comments` | Get comment threads on a Figma file, filtered by node, thread or date | All |
 | | `figma_post_comment` | Post a comment, optionally pinned to a node | All |
 | | `figma_delete_comment` | Delete a comment by ID | All |
 | **📝 Annotations** | `figma_get_annotations` | Read annotations from nodes (with optional child traversal) | Local / Cloud |
@@ -93,11 +119,16 @@ This guide provides detailed documentation for each tool, including when to use 
 | | `figma_clone_node` | Clone a node | Local / Cloud |
 | | `figma_delete_node` | Delete a node | Local / Cloud |
 | | `figma_rename_node` | Rename a node | Local / Cloud |
-| | `figma_set_text` | Set text content | Local / Cloud |
-| | `figma_set_fills` | Set fill colors | Local / Cloud |
-| | `figma_set_strokes` | Set stroke colors | Local / Cloud |
+| | `figma_set_text` | Set text content, font, text wrap (balance/pretty) and variable-font axes | Local / Cloud |
+| | `figma_set_fills` | Set fill colors (hex, OKLCH, Display P3 and other CSS colors) | Local / Cloud |
+| | `figma_set_strokes` | Set stroke colors (hex or CSS colors) and weight | Local / Cloud |
+| | `figma_set_layout` | **Set auto layout or grid layout in one call** and place children | Local / Cloud |
 | | `figma_create_child` | Create child node | Local / Cloud |
 | **🖼️ Image** | `figma_set_image_fill` | Set image fill on nodes | Local / Cloud |
+| **📥 Import & Export** | `figma_import_svg` | **Import SVG as editable vectors, icon components and variant sets**, bound to a color token; re-imports update icons in place. Cloud Mode imports inline markup only | Local / Cloud |
+| | `figma_import_image` | Import PNG, JPEG or GIF as new image layers, or as the fill of existing layers. Cloud Mode takes base64 data only | Local / Cloud |
+| | `figma_import_html` | **Capture a web page, localhost app or HTML string as editable frames**: verified auto layout, real text, 1–4 viewport widths, colors/spacing/type bound to the file's tokens, unmatched values reported. Cloud Mode loads public URLs only | Local / Cloud |
+| | `figma_export_assets` | **Export renders, icon SVGs and original images for code**: files, inline, or Figma-hosted links. Cloud Mode returns inline content or links | Local / Cloud |
 | **🔍 Accessibility** | `figma_lint_design` | 14 WCAG checks with AA/best-practice level tagging | Local / Cloud |
 | | `figma_audit_component_accessibility` | Deep component scorecard: states, focus, color-blind simulation | Local / Cloud |
 | | `figma_scan_code_accessibility` | Scan HTML with axe-core (104 rules): ARIA, labels, landmarks, semantics | Local |
@@ -111,6 +142,9 @@ This guide provides detailed documentation for each tool, including when to use 
 | | `figjam_auto_arrange` | Arrange nodes in grid/row/column layout | Local / Cloud |
 | | `figjam_get_board_contents` | Read all content from a FigJam board | Local / Cloud |
 | | `figjam_get_connections` | Read the connection graph | Local / Cloud |
+| | `figjam_generate_diagram` | **Draw a native FigJam diagram from Mermaid** (flowchart, state, sequence, ER, gantt, architecture) or a JSON graph | Local / Cloud |
+| | `figjam_replace_diagram` | Redraw a generated diagram in place, keeping what people added; asks first if they edited it | Local / Cloud |
+| | `figjam_read_diagram` | List generated diagrams, read one back as Mermaid, or turn a hand-drawn board into Mermaid | Local / Cloud |
 | **🎞️ Slides** | `figma_list_slides` | List slides with order, names, and skip status | Local / Cloud |
 | | `figma_get_slide_content` | Read a slide's content tree | Local / Cloud |
 | | `figma_get_slide_grid` | Read the deck's 2D grid layout | Local / Cloud |
@@ -136,9 +170,52 @@ This guide provides detailed documentation for each tool, including when to use 
 | | `figma_blame_node` | Binary-search blame walker: find when (and by whom) a property/variant was introduced | All |
 | **☁️ Cloud Relay** | `figma_pair_plugin` | Generate pairing code for Desktop Bridge | Cloud |
 
-Slides tools are documented in the [Slides guide](/slides). MCP Apps (`figma_browse_tokens`, `figma_audit_design_system`) are Local Mode tools that register only when `ENABLE_MCP_APPS=true`; see [MCP Apps](/mcp-apps).
+Slides tools are documented in the [Slides guide](/slides). MCP Apps (`figma_browse_tokens`, `figma_audit_design_system`) work in Local and Cloud Mode and are listed to clients that can render them; see [MCP Apps](/mcp-apps).
 
 ---
+
+## 🧰 Toolsets: tools load on demand (Local Mode)
+
+Every tool the server lists is sent to the model with every message. Listing all of them costs about 59,000 tokens per message. To save that, Local Mode starts with a **core** set: status, navigation, component search and resolve, building, token binding, audit, lint, screenshots and `figma_execute`. That costs about 9,200 tokens, about 85% less. The model switches on the rest when a task needs them:
+
+```
+figma_enable_toolsets({ toolsets: ["variables", "parity"] })
+```
+
+| Toolset | What it adds |
+|---|---|
+| `inspect` | File data, component dev specs, styles, token values, library components and variables, REST screenshots |
+| `variables` | Create, update, rename and delete variables, collections and modes; import and export tokens |
+| `components` | Component sets and variants, component properties, descriptions, slots |
+| `parity` | Library and property parity, code adherence audit, accessibility audits, design-system reports |
+| `codeconnect` | Code Connect: generate mapping files from your real code components, map selected instances to code snippets, audit coverage and drift, preview and publish/unpublish with your repo's CLI |
+| `docs` | Component docs, version history, changelogs, blame, comments, annotations |
+| `debug` | Plugin console, plugin reload and pairing, running code across files |
+| `motion` | Animations, shaders, code layers |
+| `assets` | Draw icons and illustrations as editable vectors (write SVG), import SVG icon sets as components and variant sets, import PNG/JPEG/GIF images as layers or fills, capture web pages, localhost apps or HTML as editable layers bound to your tokens, export PNG/JPG/SVG/PDF, icon SVGs and original images to files |
+| `figjam` | FigJam boards: stickies, shapes, connectors, tables, and diagrams from Mermaid or JSON (flowchart, sequence, state, ER, gantt, architecture) |
+| `slides` | Figma Slides |
+| `extraction` | `figma_ds_*`: extract a design system from app code |
+
+Tools that overwrite or delete can't run through `figma_call`; call them by name. In the toolsets above that includes `figma_generate_code_connect`, `figma_preview_code_connect`, `figma_publish_code_connect`, `figma_unpublish_code_connect`, `figma_import_svg`, `figma_export_assets` and `figjam_replace_diagram`. `figma_enable_toolsets` names them in its reply.
+
+- **Everything at once:** set `FIGMA_TOOLSETS=all` to list every tool, as earlier versions did.
+- **Preload some groups:** set e.g. `FIGMA_TOOLSETS=variables,parity`; core is always included.
+- **Clients that don't refresh their tool list:** enabling a toolset sends `tools/list_changed`. A client that ignores it can still run the new tools through `figma_call({ tool, arguments })` (arguments as a JSON string). `figma_call` won't run core tools or tools that delete or overwrite: call those by name, so your client's per-tool permissions apply.
+
+Cloud Mode is unchanged and lists all its tools.
+
+## 🆕 Design-system management additions
+
+| Tool | Toolset | What it does |
+|---|---|---|
+| `figma_find_usages` | inspect | Where a style, variable or component is used (count and a sample by page). Run it before renaming or retiring an asset |
+| `figma_manage_dev_resources` | components | List, add, edit or delete the links on components to their code, Storybook or docs (Dev Mode). Bulk, skips duplicates, asks before deleting |
+| `figma_extend_library_collection` | variables | Create an extended collection: a theme of a library collection or one of the file's own collections that overrides values per mode. Without a target, lists both kinds |
+| `figma_reset_variable_override` | variables | Remove an extended collection's override so the variable inherits again, in one mode or all |
+| `figma_get_library_analytics` | parity | Library usage across the organization: instances, unused assets, insertions and detach rates. Enterprise; token needs `library_analytics:read` |
+| `figma_get_component_for_development_deep` `css: true` | inspect | Adds Figma's generated CSS for the node and its layers |
+| `figma_get_design_system_summary` | core | Now also lists Figma Specs documents in the file (title, page). Spec content isn't readable from plugins; use Figma's MCP server for it |
 
 ## 🧭 Navigation & Status Tools
 
@@ -184,6 +261,16 @@ figma_get_status()
   - `setup.transport` - Transport status (`websocket` or `none`)
   - `setup.setupInstructions` - Step-by-step setup guide (if no transport available)
   - `setup.ai_instruction` - Guidance for AI assistants
+- **Server** (local mode):
+  - `server` - The process that answered: `{ version, pid, startedAt, entry, builtAt, address }`. `entry` is the script it runs (links resolved), `builtAt` when that file was written (the build time of a checkout, the install time of a package) and `address` where the plugin bridge listens (both loopback addresses, as in `127.0.0.1:9224, [::1]:9224`, unless `FIGMA_WS_HOST` names one). Several servers can run on one machine, from different builds: this says which one a result came from. `figma_diagnose` prints the same on its `Process:` line
+- **Transport** (local mode):
+  - `transport.websocket.connectedFiles` - Every file with the Desktop Bridge open, with plugin version and whether an update is available
+  - `transport.websocket.port` / `preferredPort` / `portFallbackUsed` - Which bridge port this server bound
+  - `transport.websocket.otherInstances` - Other running servers (port, PID, start time, and `mcpHttpUrl` if they serve HTTP)
+  - `transport.mcpHttp` - The optional HTTP endpoint: `{ url, sessions, auth }` when `FIGMA_MCP_HTTP_PORT` is set, or `{ error }` if it couldn't start
+- **Plugin files** (local mode):
+  - `pluginPath` - The manifest to import in Figma (the shared folder `~/.figma-console-mcp/plugin/`)
+  - `pluginPathWarning` - Only when that folder holds another build's plugin files. Every server on the machine writes the folder when it starts, so with two builds running it holds the files of the one that started last. Names the files that differ and this server's own manifest
 - Browser connection status
 - Console monitoring active/inactive
 - Current URL (if navigated)
@@ -221,6 +308,18 @@ figma_get_status()
 
 ---
 
+### `figma_reconnect`
+
+Force a full reconnection to Figma Desktop. Use it when the connection seems stale, for example after switching files or waking the computer. Local Mode.
+
+```javascript
+figma_reconnect()
+```
+
+`figma_get_status({ probe: true })` checks whether the plugin is actually responding first, and `figma_diagnose` explains what's wrong in plain language.
+
+---
+
 ### `figma_list_open_files`
 
 List every Figma file that currently has the Desktop Bridge plugin open, and show which one is the active target for tool calls.
@@ -232,7 +331,7 @@ List every Figma file that currently has the Desktop Bridge plugin open, and sho
 figma_list_open_files()
 ```
 
-**Returns:** `activeFileKey`, `targetLocked` (whether `figma_navigate({ lock: true })` has pinned the target), and a `files` array with each file's `fileName`, `fileKey`, `currentPage`, `isActive`, and URL. Use the file keys with `figma_execute({ fileKey })` or `figma_execute_across_files({ fileKeys })`, and `figma_navigate` to switch the active file.
+**Returns:** `activeFileKey`, `targetLocked` (whether `figma_navigate({ lock: true })` has pinned the target), and a `files` array with each file's `fileName`, `fileKey`, `currentPage`, `isActive`, `editorType` (`figma` for Design, `figjam`, `slides` or `dev`) and URL (`/board/` for FigJam, `/slides/` for Slides). Variable and library tools only work in Design files. Use the file keys with `figma_execute({ fileKey })` or `figma_execute_across_files({ fileKeys })`, and `figma_navigate` to switch the active file.
 
 ---
 
@@ -255,8 +354,7 @@ figma_diagnose({
 
 ### `figma_get_console_logs`
 
-> **💡 Plugin Developers in Local Mode**: This tool works immediately - no navigation required!
-> Just check logs, run your plugin in Figma Desktop, check logs again. All `[Main]`, `[Swapper]`, etc. plugin logs appear instantly.
+> **Scope:** captures console output from the Desktop Bridge plugin's sandbox — code run through `figma_execute` and the write tools, plus the bridge itself. It cannot see another plugin's console: Figma runs one plugin at a time in a file, each in an isolated sandbox. To debug your own plugin, run its logic through `figma_execute`, or use Figma's DevTools (Help → Debugging → Open DevTools). See [Plugin Development & Debugging](use-cases.md#-plugin-development--debugging).
 
 Retrieve console logs with filters.
 
@@ -314,7 +412,7 @@ figma_watch_console({
 - Real-time stream of console logs captured during the watch period
 - Summary of total logs captured by level
 
-**Use case:** Perfect for monitoring console output while you test your plugin manually.
+**Use case:** Watching console output from long-running `figma_execute` scripts or bridge operations. Like `figma_get_console_logs`, it only sees the Desktop Bridge plugin's sandbox, not other plugins.
 
 ---
 
@@ -337,30 +435,26 @@ figma_clear_console()
 
 ### `figma_take_screenshot`
 
-Capture screenshots of Figma UI.
+Export an image of the current page or a specific node. With the Desktop Bridge connected, it renders through the plugin (`exportAsync`): any plan, no REST token, and it reflects unsaved changes. Otherwise, and always for PDF, it uses the Figma REST API, which returns an image URL valid for 30 days.
 
 **Usage:**
 ```javascript
 figma_take_screenshot({
-  target: 'plugin',           // 'plugin', 'full-page', or 'viewport'
-  format: 'png',              // 'png' or 'jpeg'
-  quality: 90,                // JPEG quality 0-100 (default: 90)
-  filename: 'my-screenshot'   // Optional filename
+  nodeId: '123:456',   // optional; URL-style ids like 123-456 work too
+  scale: 2,            // 0.01–4 (default: 2)
+  format: 'png'        // 'png', 'jpg', 'svg' or 'pdf' (default: 'png')
 })
 ```
 
 **Parameters:**
-- `target` (optional): What to screenshot
-  - `'plugin'`: Just the plugin UI (default)
-  - `'full-page'`: Entire scrollable page
-  - `'viewport'`: Current visible viewport
-- `format` (optional): Image format (default: 'png')
-- `quality` (optional): JPEG quality 0-100 (default: 90)
-- `filename` (optional): Custom filename
+- `nodeId` (optional): Node to export. Without it, the node in the file's current URL is used.
+- `scale` (optional): Scale factor, 0.01–4 (default: 2)
+- `format` (optional): `png`, `jpg`, `svg` or `pdf` (default: `png`)
 
 **Returns:**
-- Screenshot image
-- Metadata (dimensions, format, size)
+- The image (through the plugin) or an image URL (through REST)
+
+To see what's on the canvas right now, `figma_capture_screenshot` is the plugin-only equivalent. For components, `figma_get_component_image` is a better fit.
 
 ---
 
@@ -395,6 +489,8 @@ figma_capture_screenshot({
   scale: 1           // 0.5–4; the longest side is capped at 1568px
 })
 ```
+
+**Returns:** The image, with `image.scale` (the scale used) and `image.bounds` (the node's box on the canvas; for a page, the box of its visible top-level layers). When the cap lowered the scale, `metadata.formatAdvice` says so and, for a node with children, says to capture a child for full-size detail.
 
 ---
 
@@ -518,7 +614,14 @@ Two limits worth knowing: protection starts once a file has been exported by v1.
 
 **Cloud Mode:** Omit `configPath` and `outputPath`. The tool returns token content inline in the response; have your AI client write the files via its own Edit/Write tools. File I/O (autodiscovery, automatic writes) is Local Mode only.
 
-**Cross-library aliases:** Variables that reference targets in a published library (not in this file's local variable set) get stamped with `{__library:VariableID:...}` references — the original Figma ID is preserved for round-trip. CSS formatters emit a comment for skipped tokens with the original library variable ID, so you can see exactly what's missing and decide how to handle it.
+**Variables from other libraries:** when your variables alias variables from another library (a theme on top of a primitives library), the export reads those library variables through the Desktop Bridge so the references resolve: the ones your variables reference, and the ones those alias in turn (up to 10,000). It's read-only; nothing is imported or added to the file. Without the Desktop Bridge, or if the read fails, the export falls back to the `libraryTokens: "skip"` behavior below and says so in `warnings`.
+
+- **DTCG** includes the library collections as their own sets, flagged in the set's `$extensions["figma-console-mcp"].library` (with the library collection's key), and references point into them. Every export regenerates the library sets; a token added to one by hand is protected like any other hand-added token (the export refuses to overwrite it), including when this export doesn't read the libraries (`libraryTokens: "skip"`, or a failed read). Each library set's name carries a short tag from its collection key (`palette/light (a1b2c3)`, referenced as `{palette-light-a1b2c3.blue.500}`), so a token's name is the same on every export, whichever other collections were read (the tag is the key's first 6 characters, longer when those have no digit or when two libraries' collections share both a name and those characters); if a local collection already has that name, the tag gets longer.
+- **DTCG split by mode or by collection** keeps opaque `{__library:VariableID:...}` references instead, so each file stands on its own (a theme file imported alone, or a per-mode file that can't hold a library's own modes). That holds with `resolveAliases` too, since DTCG keeps every alias as a reference. Split DTCG doesn't need the library read, so it's skipped.
+- **Every other format** writes the referenced value per mode instead of skipping the token (single-file Style Dictionary, which writes one mode per token, writes that mode's), and doesn't emit the library tokens themselves. In each library collection the value comes from the mode with the same name as the mode it's reached from (the token's own, or the previous collection's along a chain of aliases), ignoring case, or else the collection's first mode. A collection the chain has already been through keeps the mode it was read in, so a chain that leaves a collection and comes back returns in the mode it left in. Matching mode names is a convention (a theme's Dark reads a palette's Dark): in Figma, a layer that sets a mode for the library collection, or the collection's default where none is set, decides what's shown, which a token file can't express. A value that still can't be resolved (a library variable Figma can't return, a color whose opacity can't be read, or any library reference with `libraryTokens: "skip"`) is skipped with a comment (as is an alias to a deleted variable), and so is every token whose alias chain leads to it, so no output references a token skipped this way. A color with opacity whose part can't be resolved is written as the color Figma resolved for it, where Figma could. `warnings` counts the skipped values per format.
+- **`figma_import_tokens`** never creates or changes library collections or variables, and compares references into them by the library variable they point at. Re-importing an unchanged DTCG export plans no changes, whichever way it was written (this version, `splitByMode`, `collectionIds`, `libraryTokens: "skip"`, or an earlier release). Alias writes into a library use the library variable's own ID. Replacing a reference with a value in a DTCG file is applied as written. Tokens added inside a file's library sets, or whose value differs from the value recorded at export (`lastSyncedValue`), are listed in `warnings` and not imported; change them in their own library file. An edit that also changes the recorded value isn't detected, but it's still never applied. When a reference points into a library set the file doesn't hold (a set name ending in a key tag, like `palette-light-a1b2c3`, as in a split file imported alone), import reads the library to map it. Other references that match nothing don't trigger the read, unless their set name happens to end in a tag-like word: 6, 12 or more hexadecimal characters including a digit, optionally followed by `-<number>` (such as `-2024ab`).
+- With a `modes` filter, a collection's own values are read only for the exported modes. A variable reached through an alias is followed in every mode, since an alias can resolve through another mode (the target's default, when it has no value in the same-named mode).
+- Pass `libraryTokens: "skip"` for the previous behavior: DTCG keeps an opaque `{__library:VariableID:...}` reference and other formats skip those tokens with a comment, along with the tokens that alias them.
 
 ---
 
@@ -561,13 +664,165 @@ figma_import_tokens({
 **What the apply phase does:**
 
 - ✅ `toUpdate` (value changes on existing variables): applied via the plugin bridge (`figma.variables.setValueForMode`). Multi-mode supported. Renames matched by round-trip variable ID apply as name changes on the existing variable — a token-path rename never becomes a create+delete pair. `scopes` and `codeSyntax` metadata changes apply too (a code-side absent field means "no opinion" and never resets Figma metadata).
-- ✅ `toCreate` (new variables and collections): missing collections are created with their full mode lists; missing variables are created with inferred or round-trip-recorded types, values set across all modes in dependency order — literal values first, alias values in a second pass so their targets exist. TIMING/EASING tokens are skipped with a clear warning (the Plugin API cannot create those types).
+- ✅ `toCreate` (new variables and collections): missing collections are created with their full mode lists; missing variables are created with inferred or round-trip-recorded types, values set across all modes in dependency order — literal values first, alias values in a second pass so their targets exist. Motion tokens are created and updated as TIMING (DTCG `duration`) and EASING (DTCG `cubicBezier`) variables. Springs and holds, which cubicBezier can't express, round-trip exactly through `$extensions["figma-console-mcp"].spring`.
 - ✅ Alias updates (code-side `{color.primary}` references): written as real `{ type: "VARIABLE_ALIAS", id }` values. Resolver priority: just-created variable → live Figma snapshot → pending in this batch → recorded `$extensions` variable ID. Unresolvable references are skipped with a warning.
 - ✅ `toDelete` (Figma-only variables): applied **only** under `strategy: "replace"`, and announced loudly in the response. The default `merge` strategy reports them without deleting.
 
 Partial-success semantics throughout — per-variable errors don't fail the batch; results are returned in `applyResult.errors[]`.
 
 **Cloud Mode:** Pass tokens inline via `payload` (single file) or `files` (multi-file). Omit `configPath`. The apply phase works in Cloud Mode because it routes through the paired Desktop Bridge plugin via the Cloud Plugin Relay — transport-agnostic.
+
+---
+
+## ✅ Design-System Adherence Tools
+
+Generate with the design system, and never invent. These tools keep an agent to the components and tokens that exist, tell the person when something is missing, and give an independent grader evidence to judge from. The `generate-with-design-system`, `generate-code-with-design-system` and `grade-generation` skills (served by this server, see [Skills](#skills)) walk through the full workflow.
+
+### `figma_resolve_components`
+
+Run before building. Pass the UI a request needs in plain words; each item comes back as:
+
+- **matched**: build with this component. A single component carries its `key` and `nodeId`; a component set carries `defaultVariant` (the key and nodeId to instantiate) and not its own key
+- **possible**: something might fit; the agent checks the candidates and a person settles a real tie
+- **gap**: the system has nothing for it
+
+Matching is deterministic: component names, variant values, descriptions, and a table of UI synonyms (button/CTA, select/dropdown, modal/dialog, standfirst/dek, caption/text, keyboard shortcut/kbd…). Archived, deprecated and private (`_`, `.`) components are never offered.
+
+A need is read as *what it's for* + *what it is*. In `"invite button"`, `"product name heading"` or `"storage progress bar"`, only the words that name a kind of UI (a synonym-table word or a word from the library's own component names) decide the match; the others describe content and don't count against it. `component.matchedOn` shows the words a match rests on, and `alsoConsider` names close alternatives (`"three-way toggle"` matches `Toggle` and lists `Toggle Group`). A second UI word that qualifies the kind (`"date input"`, `"icon button"`) keeps the item `possible`. Words after `with` (`"card with footer"`) are parts: check those with `parts`.
+
+Two wider readings are only ever offered as `possible`, marked with `via`: `text-content` for text that has no component of its own in most systems (a statistic, a quote, a price, a product name) lists the library's text components, and `broader-concept` lists a general component for a missing specific one (a text input for a search field). When the client supports elicitation, the **person** is asked how to handle every possible match and gap (use a candidate, add a labeled `GAP: …` placeholder, or stop). Otherwise each item's `action` says what the agent does.
+
+```javascript
+figma_resolve_components({
+  needs: ["primary button", "date picker", "user avatar", "pricing card"],
+  libraryFileKeys: ["abc123"]   // optional: published libraries (REST, needs FIGMA_ACCESS_TOKEN)
+})
+```
+
+Each item carries an `action`:
+
+| action | Meaning |
+|---|---|
+| `build-with-component` | Matched: build with `component`. |
+| `build-with-candidate` | A wider reading (`via`): no component is named for the need, so build with the listed candidate that fits and say which. |
+| `ask-user` | An unclear match or a real tie. The result's `ai_instruction` says to check the candidates, use one that clearly fits, and otherwise ask. `fallbackNote` is the gap note to place when nobody can be asked. |
+| `placeholder` | A gap (or an unclear match with `onUnclear: "placeholder"`): place the `GAP: …` note. |
+| `skip` | The person said to leave it out. |
+
+With `parts`, each part of a matched component comes back `present`, `unverified` (it may fit a slot, named in `foundIn`, or the component could not be read in full) or `missing`. A missing part gets a `GAP: … — part` note in `missingParts`, unless the system has a component for the part, by the test `figma_audit_adherence` applies to a gap note (a match by name, synonyms included): `"links"` on a navigation bar comes back with `separateComponent` (Link, with the key and node id to instantiate) and no note, and so does `"photo"` where the system has an Image. When the matched component has none of the parts, the `alsoConsider` components are checked as well and `alsoConsiderHas` says which of them has which parts. `summary.partGaps` counts the part notes (`summary.gaps` counts whole needs), `gapNotes` lists every note to place (the placeholders, then the missing parts), and `partsNotChecked` lists any `parts` entry that was not checked, with the reason: parts are checked on a matched component only.
+
+### `figma_audit_adherence`
+
+Run after building. A deterministic audit of a frame (or the selected node):
+
+| Finding | Severity |
+|---|---|
+| Hand-built layer named like a system component (`imitates-component`) | error |
+| New component created inside the composition (`new-component`) | error |
+| Instance of a component outside the allowed libraries (`off-system-component`, with `libraryFileKeys`) | error |
+| Hand-drawn vector (`hand-drawn-vector`) | warning |
+| Frame named with a UI word the system has a component for, holding no instance of it (`looks-hand-built`) | warning |
+| Frame named with a UI word the system has no component for (`looks-hand-built`, matched by name only) | info |
+| Color, spacing, radius, typography or effect not bound to a variable or style | warning |
+| A layer inside an instance restyled away from its component (`style-override`) | info |
+
+It returns `componentCoverage`, `tokenCoverage`, a 0–100 `score`, the components used (local or library), declared `GAP: …` placeholders, and `pass` (no errors, score ≥ `minScore`, default 90). It runs through the Desktop Bridge's code execution, so no plugin update is needed.
+
+**`componentsUsed`** has one entry per component. `count` is the instances placed in the frame; `swappedIn` is those put inside another instance, by swapping a nested instance (an Avatar in a List Item's slot frame) or by adding to a native slot. They are checked against `libraryFileKeys` and are not counted as instances in `componentCoverage`; a frame named after a component ("Avatar list") counts them as holding it, so it is not reported as hand-built. `nodeIds` lists up to five, and `moreNodeIds` says how many more there are. Layout (wrapping, overlap, clipping) is not checked: look at a screenshot.
+
+**`looks-hand-built`** is a guess from the layer name (`matchedBy: "name"`). It's a warning, and counts against `componentCoverage`, only when the library really has that component (`component` names it) and the frame holds no instance of it: a "Card grid" of real Card instances is left alone. When the library has no such component (a "Sidebar" frame in a system with no sidebar) it's an info note that says so and doesn't affect the score.
+
+**`style-override`** names each restyled layer in `layers` (`name`, `path` inside the instance, and `changes` such as `fill: color/text/default → color/text/danger`). A layer only counts when its styling differs from its definition: the same layer in the instance's main component or, after a nested instance was swapped, the layer's own component and each enclosing component's version of it. So setting a nested instance to another variant, or swapping an icon that keeps the colour its parent component gives it, is not reported. Variable and style bindings are compared, not resolved values, so a theme mode on an ancestor makes no difference. Overrides that can't be compared with a definition are counted in `stats.styleOverridesUnverified`.
+
+```javascript
+figma_audit_adherence({ nodeId: "12:345", minScore: 90 })
+```
+
+### `figma_audit_code_adherence`
+
+The code-side twin. A static check of generated code (React, Vue, Svelte, HTML, CSS):
+
+- **errors**: re-implementing a component the system has (`reimplements-component`; wrappers that render the system component are fine), and referencing a token that doesn't exist (`unknown-token`, when `tokensPath` or `tokens` is given)
+- **warnings**: raw `<button>`, `<input>`, `<select>`, `<textarea>`, `<dialog>` or `<table>` where the system has a component; hardcoded colors and spacing/radius/type lengths; Tailwind arbitrary values like `bg-[#fff]` or `p-[13px]`
+- **info**: inline styles
+
+```javascript
+figma_audit_code_adherence({
+  files: ["src/pages/Checkout.tsx"],
+  designSystem: {
+    packages: ["@/components/ui"],      // imports that are the design system
+    componentsDir: "src/components/ui", // learn component names from file names (Local Mode)
+    tokensPath: "src/index.css"         // CSS custom properties or DTCG JSON
+  }
+})
+```
+
+Every finding has a `file:line`. Pass `sources` (`{ path, content }`) instead of `files` in Cloud Mode.
+
+### `figma_bind_tokens`
+
+Binds a node's spacing, radius, size, stroke, opacity and typography to existing variables, and applies text or effect styles, by name or id. Shorthands: `padding`, `paddingX`, `paddingY`, `gap`, `cornerRadius`.
+
+```javascript
+figma_bind_tokens({
+  nodeId: "12:345",
+  bindings: { padding: "space/md", gap: "space/sm", cornerRadius: "radius/lg" },
+  textStyle: "Body/Medium"   // text nodes
+})
+```
+
+It never creates a variable or style. An unknown or ambiguous name fails for that field and lists the closest real names, so a missing token gets reported instead of replaced with a raw value. For colors, use `figma_set_fills` / `figma_set_strokes` with a variable.
+
+### `figma_check_library_parity`
+
+Library-level parity between a Figma component library and its code counterpart. Components are paired by exact name, then by the same words (ignoring case, punctuation and folders), then by the same UI concept, but only when that concept is unambiguous on both sides. It lists the pairs, the components only in Figma, and the components only in code. Archived, deprecated and private Figma components are reported separately.
+
+```javascript
+figma_check_library_parity({
+  componentsDir: "libs/ui/components",   // file-per-component or folder-per-component (Local Mode)
+  libraryFileKeys: ["abc123"]            // optional: published libraries; default is the active file
+})
+```
+
+**Property-level parity.** Pass the code library's Custom Elements Manifest (`custom-elements.json`) and each pair is also compared prop by prop. React wrappers built with `@lit/react` share the same props, so one manifest covers both.
+
+```javascript
+figma_check_library_parity({
+  manifestPath: "libs/ui/custom-elements.json",
+  componentsDir: "libs/ui/components",
+  classPrefixes: ["AL"]          // ALButton → Button
+})
+```
+
+Mapping rules, in order (each mapping says which rule made it):
+- **State axes**: Hover/Focus/Active need no prop; other states (Disabled, Error…) must map to a boolean (`isDisabled`, `isError`).
+- **Same name**: `Variant` ↔ `variant`, values compared. Figma's `Default` is the value code expresses by omitting the prop.
+- **Same values, different name**: `Orientation: Row/Column` ↔ `direction: 'row' | 'column'`; one Figma value may be the code's omitted default (`Horizontal` ↔ no `variant`).
+- **Slot toggles**: `Footer: Yes/No` ↔ a `footer` slot.
+- **Boolean flags**: `Shape: Default/Pill` ↔ `isPill`; `Shape: Label/Dot` ↔ `isDot`; `Label: Hidden` ↔ `hideLabel`.
+- **Content properties**: `Show Text` ↔ `hideText`, `Slot Before` ↔ a `before` slot, `Show Helper` ↔ `fieldNote`.
+
+It reports Figma values and properties with no code counterpart, appearance-affecting code props with no Figma counterpart (non-visual ones like `href` or `aria-*` are ignored), and the components that are fully in sync. Property definitions are read from the open file through the Desktop Bridge.
+
+Then run `figma_check_design_parity` on a pair to compare visual specs (colors, spacing, typography) against code. The tool reports differences and decides nothing. Treat one-sided components and props as gaps to raise with the team.
+
+### Skills
+
+The server ships skills (Claude Code shows them as `/figma-console:<name>`; restart Claude Code after an update to pick up changes):
+
+| Skill | Use it to |
+|---|---|
+| `generate-with-design-system` | Build a screen or section in Figma from the system, stopping on gaps |
+| `generate-code-with-design-system` | The same for code |
+| `grade-generation` | Have an independent grader subagent check a generation and return PASS/FAIL with evidence |
+| `design-code-parity` | Keep a Figma library and its code library in line |
+| `code-connect` | Set up, generate, audit, preview and publish Code Connect from the repo's real components, and use the map before writing code from a design |
+| `design-tokens-sync` | Export and import tokens between Figma and code |
+| `accessibility-review` | Review designs and code against WCAG |
+| `troubleshoot-connection` | Fix connection, routing, token and timeout problems |
+| `import-web-page` | Bring a web page or localhost app into Figma: dry run, narrow with selectors, import, check with a screenshot, report token gaps |
+
+Skills over MCP needs a client that supports the extension (Claude Code v2.1.331 or later).
 
 ---
 
@@ -833,10 +1088,15 @@ figma_get_variables({ refreshCache: true })
 - `export_formats` (optional): Code formats to generate
 - `include_usage` (optional): Include usage in styles/components
 - `include_dependencies` (optional): Include dependency graph
-- `refreshCache` (optional): Force fresh data fetch, bypassing cache
+- `refreshCache` (optional): Skip the five-minute cache and read the file again. Without it a read that misses the cache is live too; if the live read fails, the answer is the snapshot the plugin took when it opened and `data.warnings` says so. With it, a failed live read is an error
+- `format` (optional): `summary` (default: counts and names), `filtered` (with `collection`, `namePattern` and `mode`; paged, 50 a page) or `full`. A filter implies `filtered`
+- `collection`, `namePattern`, `mode` (optional): narrow a filtered read. `mode` is a mode name or id, matched in each variable's own collection
+- `verbosity` (optional): `inventory` (id, name, collection), `summary` (adds the type), `standard` (adds the values by mode id, description and scopes) or `full`
+- `resolveAliases` (optional): add `resolvedValuesByMode`, the final value under each mode name with aliases followed. At `inventory` and `summary` verbosity an entry is the bare value (`{ "Light": "#FFFFFF", "Dark": "#444444" }`); at `standard` and `full` it is `{ value, aliasTo }`, where `aliasTo` names the variable the value comes from (`Collection/name` when that name is used in more than one collection). With `mode`, only that mode is listed
+- `page`, `pageSize` (optional): paging for filtered reads
 
 **Returns:**
-- Variable collections
+- Variable collections. In a filtered read each collection states its modes once; the variables do not repeat them
 - Variables with modes and values
 - Summary statistics
 - Export code (if `enrich: true`)
@@ -959,6 +1219,33 @@ figma_get_component_for_development({
 
 ---
 
+### `figma_get_component_for_development_deep`
+
+Get a component's full layer tree through the Desktop Bridge, at any depth: visual properties, resolved design-token names, instance references, prototype interactions and annotations at every level. Use it for complex components (data tables, nested menus, date pickers, compound form fields) where the REST-based `figma_get_component_for_development` stops at depth 4.
+
+```javascript
+figma_get_component_for_development_deep({
+  nodeId: "695:313",
+  depth: 10      // default: 10; 0 or a negative number means unlimited
+})
+```
+
+Unlimited depth can return a large payload. Target a child node if it gets unwieldy.
+
+Every visible `INSTANCE` node carries `mainComponent`: `{ id, name, key, isVariant }`, plus `componentSetName`, `componentSetId` and `componentSetKey` when the main component is a variant, and `remote: true` when it comes from a library. For a variant, `name` is the variant's own name (`"Tone=success, Presentation=text"`) and `componentSetName` is the component (`"Badge"`). `mainComponent: null` means the main component is missing or unavailable. Hidden layers are returned as stubs without it.
+
+---
+
+### `figma_analyze_component_set`
+
+Analyze a component set for code generation: the variant axes and their values, CSS pseudo-class mappings for interaction states (hover → `:hover`, focus → `:focus-visible`, disabled → `:disabled`, error → `[aria-invalid]`), and each variant's differences from the default variant, including changes inside nested layers.
+
+```javascript
+figma_analyze_component_set({ nodeId: "214:274" })   // the COMPONENT_SET node, not a variant
+```
+
+---
+
 ### `figma_get_component_image`
 
 Render a component as an image only.
@@ -1057,6 +1344,11 @@ figma_get_file_for_plugin({
 - `figma_get_component_image` - Just need a visual reference
 - `figma_get_component` - Need full component metadata
 
+**For Assets Used in Code:**
+- `figma_export_assets` - Files for your repo: PNG/JPG/SVG/PDF renders of up to 50 nodes, code-ready icon SVGs (`currentColor`), the icons inside a screen, and original image files, written to a folder
+- `figma_capture_screenshot` / `figma_take_screenshot` - To look at a design, not to produce files (one node, sized for viewing)
+- `figma_get_component_image` - A Figma-hosted link to one render (REST, last saved version)
+
 **For Plugin Development:**
 - `figma_get_file_for_plugin` - Optimized file structure for plugins
 - `figma_get_console_logs` - Debug plugin code
@@ -1131,8 +1423,22 @@ figma_execute({
 
 **Parameters:**
 - `code` (required): JavaScript code to execute. Has access to `figma` global object.
-- `timeout` (optional): Execution timeout in ms (default: 5000, max: 30000)
+- `timeout` (optional): Execution timeout in ms (default: 5000, max: 300000)
 - `fileKey` (optional, **Local Mode only**): Run against a specific connected file instead of the active one, without changing the active file or releasing target lock. Get connected fileKeys from `figma_list_open_files`. Cloud Mode pairs with a single plugin instance and rejects this parameter rather than silently running against the paired file.
+- `parentId` (optional): The page, section or frame that new nodes belong in. See below.
+
+**Where new nodes land.** The Plugin API creates every node (`figma.createFrame()`, `component.createInstance()`, `node.clone()`) on `figma.currentPage`, which is the page open in Figma, not necessarily the one you're working on. With `parentId`, every node the script leaves at the top level of the open page is moved into that parent when the script ends (also when it throws, so partial work is where you expect it). The open page is not switched, and nodes the script placed itself are left alone. The response lists what moved in `placement.moved`, and anything that couldn't be moved in `placement.notMoved`. Don't call `figma.setCurrentPageAsync()` in the same script, and avoid running two creating scripts against one file at the same moment: a node another script puts on the open page meanwhile would be moved too.
+
+```javascript
+figma_execute({
+  parentId: "5001:8840",   // the target page, or a frame on it
+  code: `
+    const header = figma.createFrame();   // created on the open page…
+    header.name = "Header";
+    return { header: header.id };         // …and moved to 5001:8840 when the script ends
+  `
+})
+```
 
 **Returns:**
 - Whatever the code returns (use `return` statement)
@@ -1190,8 +1496,12 @@ Each file's code runs in that file's own plugin context, so one file's failure o
 figma_execute_across_files({
   fileKeys: ["abc123", "def456"],     // from figma_list_open_files
   code: `
-    const detached = figma.currentPage.findAll(n => n.type === "INSTANCE" && !n.mainComponent);
-    return { detachedCount: detached.length };
+    // n.mainComponent throws in this plugin (dynamic page loading): use the async getter.
+    let missing = 0;
+    for (const n of figma.currentPage.findAllWithCriteria({ types: ["INSTANCE"] })) {
+      if (!(await n.getMainComponentAsync())) missing++;
+    }
+    return { instancesWithoutMainComponent: missing };
   `,
   timeout: 10000
 })
@@ -1293,24 +1603,26 @@ figma_create_variable({
     "1:0": "#3B82F6",    // Light mode
     "1:1": "#60A5FA"     // Dark mode
   },
-  description: "Primary brand color",  // Optional
-  scopes: ["ALL_FILLS"]                 // Optional
+  description: "Primary brand color"   // Optional
 })
 ```
 
 **Parameters:**
 - `name` (required): Variable name (use `/` for grouping)
 - `collectionId` (required): Target collection ID
-- `resolvedType` (required): `"COLOR"`, `"FLOAT"`, `"STRING"`, or `"BOOLEAN"`
+- `resolvedType` (required): `"COLOR"`, `"FLOAT"`, `"STRING"`, `"BOOLEAN"`, or the motion types `"TIMING"` (seconds, or `"300ms"` / `"0.3s"`) and `"EASING"` (`"cubic-bezier(x1, y1, x2, y2)"`, a Figma easing name such as `"EASE_OUT"` or `"BOUNCY"`, or `"spring(0.4)"`)
 - `valuesByMode` (optional): Object mapping mode IDs to values
 - `description` (optional): Variable description
-- `scopes` (optional): Where variable can be applied
 
 **Value Formats:**
 - **COLOR**: Hex string `"#FF0000"` or `"#FF0000FF"` (with alpha)
 - **FLOAT**: Number `16` or `1.5`
 - **STRING**: Text `"Hello World"`
 - **BOOLEAN**: `true` or `false`
+- **TIMING**: Seconds `0.3`, or `"300ms"` / `"0.3s"`
+- **EASING**: `"cubic-bezier(0.4, 0, 0.2, 1)"`, a Figma easing name such as `"EASE_OUT"`, or `"spring(0.4)"`
+
+Variable scopes are set through `figma_import_tokens` (`$extensions["figma-console-mcp"].scopes`) or `figma_execute`.
 
 ---
 
@@ -1493,7 +1805,7 @@ figma_batch_create_variables({
 - `collectionId` (required): Collection ID to create all variables in
 - `variables` (required): Array of 1-100 variable definitions, each with:
   - `name` (required): Variable name (use `/` for grouping)
-  - `resolvedType` (required): `"COLOR"`, `"FLOAT"`, `"STRING"`, or `"BOOLEAN"`
+  - `resolvedType` (required): `"COLOR"`, `"FLOAT"`, `"STRING"`, `"BOOLEAN"`, or the motion types `"TIMING"` (seconds, or `"300ms"` / `"0.3s"`) and `"EASING"` (`"cubic-bezier(x1, y1, x2, y2)"`, a Figma easing name such as `"EASE_OUT"` or `"BOUNCY"`, or `"spring(0.4)"`)
   - `description` (optional): Variable description
   - `valuesByMode` (optional): Object mapping mode IDs to values
 
@@ -1608,11 +1920,11 @@ figma_setup_design_tokens({
 - `modes` (required): Array of 1-4 mode names (first becomes default)
 - `tokens` (required): Array of 1-100 token definitions, each with:
   - `name` (required): Token name (use `/` for grouping)
-  - `resolvedType` (required): `"COLOR"`, `"FLOAT"`, `"STRING"`, or `"BOOLEAN"`
+  - `resolvedType` (required): `"COLOR"`, `"FLOAT"`, `"STRING"`, `"BOOLEAN"`, or the motion types `"TIMING"` (seconds, or `"300ms"` / `"0.3s"`) and `"EASING"` (`"cubic-bezier(x1, y1, x2, y2)"`, a Figma easing name such as `"EASE_OUT"` or `"BOUNCY"`, or `"spring(0.4)"`)
   - `description` (optional): Token description
   - `values` (required): Object mapping **mode names** (not IDs) to values. A value can be a literal **or a DTCG brace reference** (`"{color.blue.600}"`, set-qualified forms like `"{primitives.color.blue.600}"` too) — resolved via `createVariableAlias` against both variables created in the same call and variables that already exist in the file.
 
-**Alias resolution:** creation runs in two passes — all variables are created first, then values are applied — so **forward references within one call resolve** (a semantic token can reference a primitive defined later in the same `tokens` array). Unresolvable references warn per-item without failing the batch. Semantic collections no longer require raw `figma_execute` scripting.
+**Alias resolution:** creation runs in two passes — all variables are created first, then values are applied — so **forward references within one call resolve** (a semantic token can reference a primitive defined later in the same `tokens` array). Unresolvable references warn per-item without failing the batch. A name that exists in more than one collection resolves to the first of them, and `warnings[]` says which that was and gives the reference that selects each of the others: the collection first (`"{Contrast.color.background}"`), or the variable id where that form cannot name it. Semantic collections no longer require raw `figma_execute` scripting.
 
 **Returns:**
 ```json
@@ -1788,7 +2100,7 @@ figma_get_library_component_by_key({
 - `compression` (only when stripped): `{ originalSizeKB, finalSizeKB, strippedVisualSpecs: true }`
 - `warnings[]`: non-fatal issues (e.g. variant-key resolution skipped)
 
-**Plan requirements:** Works on **all Figma plans**. Requires `FIGMA_ACCESS_TOKEN` with `library_assets:read` + `files:read` scopes.
+**Plan requirements:** Works on **all Figma plans**. Requires `FIGMA_ACCESS_TOKEN` with the **Library assets** (`library_assets:read`) scope for the key lookup, plus **File content** (`file_content:read`) and **Library content** (`library_content:read`) for the published file's node and component data.
 
 ---
 
@@ -1820,12 +2132,15 @@ figma_get_library_variables({
 **Parameters:**
 - `libraryName` (optional): Case-insensitive substring filter on the source library's name
 - `collectionName` (optional): Case-insensitive substring filter on the collection name within a library
-- `resolvedType` (optional, `"COLOR" | "FLOAT" | "STRING" | "BOOLEAN"`): Filter to a single token type. Auto-prunes empty collections after filtering.
+- `resolvedType` (optional, `"COLOR" | "FLOAT" | "STRING" | "BOOLEAN"`): Filter to a single token type. Auto-prunes empty collections after filtering; a collection Figma didn't answer for is kept (marked `timedOut`), since its variables are unknown rather than absent.
 
 **Returns:**
-- `summary`: `{ totalCollections, totalVariables }`
+- `summary`: `{ totalCollections, totalVariables }`, plus `unreadCollections` when Figma didn't answer for some collections
 - `filters`: echoed back so you can verify
-- `collections[]`: `[{ libraryName, collectionKey, collectionName, variableCount, variables: [{ key, name, resolvedType }] }]`
+- `collections[]`: `[{ libraryName, collectionKey, collectionName, variableCount, variables: [{ key, name, resolvedType }] }]`. A collection Figma didn't answer for in time has `timedOut: true` and an `error`.
+- `warnings[]` (only when needed): names the collections that weren't read
+
+**When Figma doesn't answer:** Figma's team library sometimes leaves a plugin's request pending forever. The listing gives up after 10 s with an error (the file's own variables still work through `figma_get_variables`), each collection after 8 s, and the whole call after about 22 s. Name filters are applied before any collection is read, so `libraryName` or `collectionName` also makes the call faster.
 
 **Plan requirements:** Works on **all Figma plans**. Requires the Desktop Bridge plugin to be running. Only libraries the user has explicitly enabled in the current file appear (subscribing libraries is UI-only — the Plugin API cannot subscribe libraries for you).
 
@@ -1833,7 +2148,7 @@ figma_get_library_variables({
 
 ### `figma_import_library_variable`
 
-Import a single variable from a subscribed library into the current file. After import, the variable becomes locally addressable by its returned `id` and can be passed to any tool that binds variables to nodes (`figma_set_fills`, `figma_update_variable`, etc.). Idempotent — calling twice returns the same local id.
+Import a single variable from a subscribed library into the current file. After import, the variable becomes locally addressable by its returned `id` and can be passed to any tool that binds variables to nodes (`figma_set_fills`, `figma_update_variable`, etc.). Idempotent — calling twice returns the same local id. If Figma doesn't finish the import within 15 s the call returns an error; running it again is safe.
 
 **When to Use:**
 - After `figma_get_library_variables`, you've picked a token and want to use it in the current file
@@ -1875,7 +2190,7 @@ await figma_set_fills({
 
 ### `figma_get_component_details`
 
-Get detailed information about a specific component.
+Get the details of one component in the open file.
 
 **Mode:** Local (not available in Cloud Mode)
 
@@ -1884,13 +2199,20 @@ Get detailed information about a specific component.
 figma_get_component_details({
   componentKey: "abc123def456"  // Component key from search results
 })
+figma_get_component_details({ componentName: "Card" })
 ```
 
-**Parameters:**
-- `componentKey` (required): The component's key identifier
+**Parameters:** one of the two is required.
+- `componentKey` (optional): The component's key. A component set's key, a standalone component's key, or the key of a variant (returns its set, with `matchedVariant`). Wins over `componentName` when both are passed.
+- `componentName` (optional): The component's exact name. When several components share it, the first is returned (sets before standalone components) and `sameName` lists the others.
 
 **Returns:**
-- Full component details including properties, variants, and metadata
+- `component`: key, node id, name and description. For a component set: `variants` (name, key, node id) and `variantAxes`. For a standalone component: `defaultSize`.
+- `component.properties`: the BOOLEAN, TEXT, INSTANCE_SWAP and SLOT properties, each with its full name (`"Image#1602:126"`), type and default. Variant properties are in `variantAxes`.
+- `component.slots`: native slots, each with its layer name, property name and preferred components.
+- `instantiation`: the key and node id to place it with. For a component set these are a variant's, never the set's (a set's key cannot be placed): the variant the key you passed belongs to, else the default variant, the one `figma_resolve_components` names for the open file. `variant` is that variant's name.
+
+It reads the open file's own components only, and does not return a component's layers or nested instances. Controls that sit on a nested instance (a Button whose options belong to the private component inside it) are not listed here; read the layers with `figma_get_component_for_development_deep`.
 
 ---
 
@@ -1906,21 +2228,27 @@ Create an instance of a component on the canvas.
 **Usage:**
 ```javascript
 figma_instantiate_component({
-  componentKey: "abc123def456",
-  x: 100,                        // X position
-  y: 200,                        // Y position
+  componentKey: "abc123def456",  // from figma_search_components
+  nodeId: "12:34",               // pass both: nodeId is the fallback for unpublished components
+  variant: { Size: "Large", State: "Default" },
   overrides: {                   // Property overrides
     "Button Label": "Click Me",
     "Show Icon": true
-  }
+  },
+  position: { x: 100, y: 200 },
+  parentId: "1:2"                // frame or section to place it in
 })
 ```
 
 **Parameters:**
-- `componentKey` (required): Component key to instantiate
-- `x` (optional): X position on canvas
-- `y` (optional): Y position on canvas
-- `overrides` (optional): Property overrides for the instance
+- `componentKey` (optional): Component key from search results. Pass it together with `nodeId`.
+- `nodeId` (optional): Component node id from search results. Local and unpublished components need it.
+- `variant` (optional): Variant properties to set, such as `{ Type: "Simple", State: "Active" }`
+- `overrides` (optional): Property overrides for the instance (text, boolean, instance swap)
+- `position` (optional): `{ x, y }` on the canvas (default: 0, 0)
+- `parentId` (optional): Page, section or frame to put the instance in. Without it the instance lands on the page open in Figma, which may not be the page you're working on
+
+Node ids change between sessions, so search again before instantiating. Fonts used by the instance's text are loaded before overrides are applied, and failed overrides come back in `warnings`.
 
 **Returns:**
 - Created instance with node ID
@@ -1929,7 +2257,7 @@ figma_instantiate_component({
 
 ### `figma_set_instance_properties`
 
-Set component properties on an instance. Use this instead of editing an instance's text layers directly: components expose TEXT, BOOLEAN, INSTANCE_SWAP, and VARIANT properties that control their content.
+Set component properties on an instance: the TEXT, BOOLEAN, INSTANCE_SWAP and VARIANT properties a component exposes to control its content. Use it for everything the component has a property for. Many components have no property for some of their text; set that with `figma_set_text` on the text layer inside the instance, which works once its fonts are loaded (the tool loads them).
 
 **Mode:** Local / Cloud
 
@@ -2152,6 +2480,154 @@ figma_set_description({
 
 ---
 
+## 🎬 Motion Tools
+
+Read, apply and export Figma Motion animations, and manage reusable animation styles. These tools use Figma's Motion Plugin API (beta, Plugin API Update 130 and later), so they need a recent Figma Desktop and the Desktop Bridge plugin. No plugin re-import is required.
+
+- Animations play in Figma's preview and in video export. Static screenshots show the first frame.
+- Figma doesn't allow writing animations to a **main component** through the Plugin API. Animate an instance or a frame.
+- Easing can bind to an **EASING** variable and a preset's duration to a **TIMING** variable, so motion stays tied to your tokens. Create those variables with `figma_setup_design_tokens`, `figma_batch_create_variables` or `figma_import_tokens`.
+
+### `figma_get_animations`
+
+Read a layer's animations: applied animation styles (Figma presets and custom styles, with their entries), manual keyframe tracks, timelines, and the playhead position.
+
+```javascript
+figma_get_animations({ nodeId: "12:34", includeDescendants: true })
+```
+
+**Parameters:** `nodeId` (default: current selection), `includeDescendants` (also list animated layers inside), `limit`, `fileKey`.
+
+Easings come back with a CSS equivalent where one exists (`cubic-bezier(0, 0, 0.58, 1)`, `linear`). Token bindings come back as `{ variableId, variableName }`. Each style has an `appliedId` for `figma_remove_animation`.
+
+### `figma_apply_animation`
+
+Animate a layer. Pass exactly one of `preset`, `customStyleId` or `keyframeTracks`.
+
+```javascript
+// A Figma preset, with easing and duration bound to motion tokens
+figma_apply_animation({
+  nodeId: "12:34",
+  preset: "Opacity",
+  props: { type: "fadeIn" },
+  easing: { variableId: "VariableID:1:2" },      // EASING variable
+  durationVariableId: "VariableID:1:3",           // TIMING variable
+})
+
+// Manual keyframes: rotation with a spring, scale, and a fill color change
+figma_apply_animation({
+  nodeId: "12:34",
+  keyframeTracks: [
+    { property: "ROTATION", keyframes: [{ time: 0, value: 0 }, { time: 0.6, value: 8, easing: { type: "CUSTOM_SPRING", bounce: 0.4 } }] },
+    { property: "SCALE_XY", keyframes: [{ time: 0, value: { x: 0.9, y: 0.9 } }, { time: 0.4, value: { x: 1, y: 1 }, easing: { type: "EASE_OUT" } }] },
+    { paint: { collection: "fills", index: 0 }, keyframes: [{ time: 1, value: { r: 0.9, g: 0.2, b: 0.4 } }] },
+  ],
+})
+```
+
+**Parameters:**
+- `preset`: Figma animation style id: `Position`, `Scale`, `Rotation`, `Size`, `Opacity`, `Path`, `TextStagger`. Options per preset come from `figma_manage_animation_styles` → `list_presets`, and go in `props`.
+- `customStyleId`: a local custom animation style.
+- `keyframeTracks[]`: each track targets one `property` (OPACITY, TRANSLATION_X/Y/XY, ROTATION, SCALE_X/Y/XY, WIDTH, HEIGHT, corner radii, stroke and border weights, auto-layout spacing and padding, grid gaps, PATH_TRIM_START/END), one `paint` (`{ collection: "fills" | "strokes", index }`, color values), or one `effect` (`{ index, field }`). Values are numbers, `{x, y}` for the XY properties, or `{r, g, b, a}` colors. A track replaces any existing track for that target.
+- `duration`, `timelineOffset` (seconds), `durationVariableId`.
+- `easing`: `{ type }` (EASE_IN, EASE_OUT, EASE_IN_AND_OUT, LINEAR, the BACK variants, GENTLE, QUICK, BOUNCY, SLOW, HOLD), `{ type: "CUSTOM_CUBIC_BEZIER", bezier: {x1, y1, x2, y2} }`, `{ type: "CUSTOM_SPRING", bounce }`, or `{ variableId }` for an EASING variable.
+
+### `figma_remove_animation`
+
+```javascript
+figma_remove_animation({ nodeId: "12:34", appliedId: "AnimationPresetId:56:78" })
+figma_remove_animation({ nodeId: "12:34", keyframeTrack: { property: "ROTATION" } })
+figma_remove_animation({ nodeId: "12:34", all: true })
+```
+
+Use the `appliedId` from `figma_get_animations`, not the preset name.
+
+### `figma_manage_animation_styles`
+
+Reusable animation styles are the motion layer of a design system: a named style (for example `Motion/Enter`) bundles preset animations and is applied to layers by id.
+
+```javascript
+figma_manage_animation_styles({ action: "list_presets" })   // Figma's presets with every option and default
+figma_manage_animation_styles({
+  action: "create",
+  name: "Motion/Enter",
+  description: "Default entrance",
+  entries: [
+    { preset: "Opacity", duration: 0.25 },
+    { preset: "Position", durationVariableId: "VariableID:1:3", props: { direction: "up", distance: 24 } },
+  ],
+})
+figma_apply_animation({ nodeId: "12:34", customStyleId: "S:abc…" })
+```
+
+**Actions:** `list_presets`, `list`, `create` (`name`, `description`, `entries`), `update` (rename, change the description, append `entries`), `remove_entry` (`entryId`), `delete` (`styleId`).
+
+### `figma_export_animation`
+
+Export an animated frame (the frame holding the Motion timeline) as a video.
+
+```javascript
+figma_export_animation({ nodeId: "12:34", format: "MP4", fps: 30, quality: "HIGH", outputPath: "./card.mp4" })
+```
+
+**Parameters:** `format` (`MP4`, `GIF`, `WEBM`), `fps` (MP4/WebM: 12, 24, 30, 60. GIF: 8, 12, 15, 24, 30), `quality` (MP4/WebM), `loopCount` (GIF), one of `scale` (0.5–4), `width` or `height`.
+
+Local Mode writes the file to `outputPath` (default: the OS temp folder) and returns its path. If a file already exists at `outputPath`, nothing is exported or written unless you pass `overwrite: true`. Cloud Mode returns the video as base64, up to 5 MB.
+
+### `figma_get_code_layers`
+
+Find Figma code layers (node type `CODE_INSTANCE`) on the current page or across the file.
+
+```javascript
+figma_get_code_layers({ scope: "file" })
+```
+
+Returns each code layer's id, name, page, position, size, and any dev resources or related links. Figma's Plugin API and REST API expose code layers as rendered layers only: their source and props can't be read or edited, and code layers can't be created through them. Create and edit code layers in Figma, through a GitHub import, or with Figma's own MCP server (`send_code_to_figma`). Use `figma_capture_screenshot` with a code layer's id to see it.
+
+Figma only returns dev resources and related links while the file's window is focused. For a file in a background window, the code layers are still listed, but the result has `linksUnavailable: true` and no links. Bring the file to the front and run it again to include them.
+
+---
+
+## ✨ Shader Tools
+
+Shaders are created in Figma: in the editor, or with Figma's own MCP server. These tools apply shaders and set their properties by name. Requires Desktop Bridge.
+
+### `figma_list_shaders`
+
+List the shaders applied in the file and the ones in your libraries.
+
+```javascript
+figma_list_shaders({ scope: "file" })      // or "page" (default), or nodeId to search one layer
+```
+
+For each shader in the file, the result has its `id`, its `kind` (`fill` or `effect`), the layers using it, and its properties with name, type (`NUMBER`, `COLOR`, `POINT`, `CIRCLE_POINT`, `GRADIENT`, …) and default. `available` lists shaders from your libraries and the ones you own, from `figma.listAvailableShaders()`.
+
+Figma drops a shader from the file once nothing uses it and the file reloads. Keep at least one layer using each shader you want to reuse.
+
+### `figma_apply_shader`
+
+Apply a shader to a node's fills, strokes or effects, or change the properties of one that's already applied.
+
+```javascript
+// Add a shader on top of the existing fills, with properties set by name
+figma_apply_shader({
+  nodeId: "123:456",
+  shaderId: "d56ec91c…/429",
+  properties: { density: 80, cloudColor: "#FFE8F0", globalTransform: { x: 30, y: 60, radius: 40, angle: 15 } },
+  opacity: 0.9
+})
+
+// Change a shader that's already applied (fills[1])
+figma_apply_shader({ nodeId: "123:456", index: 1, properties: { brightness: 40 } })
+```
+
+- `target`: `fills` (default), `strokes` or `effects`. Fill shaders go on fills or strokes, and effect shaders go on effects.
+- `replace: true` replaces the whole list with the shader. Without it, the shader is added on top.
+- Property values: numbers, booleans, text, colors as hex or `{r, g, b, a}` (0–1), points `{x, y}`, circles `{x, y, radius, angle}`, gradients `{stops}`, or `{variableId}` to bind a variable.
+- An unknown property name changes nothing, and the error lists the shader's properties.
+
+---
+
 ## 🔧 Node Manipulation Tools
 
 ### `figma_resize_node`
@@ -2166,6 +2642,17 @@ figma_resize_node({
   height: 100
 })
 ```
+
+**Hug and Fill:** in auto layout, a width or height set to Hug or Fill is not resized. Resizing it would switch that axis to Fixed, so the call fails, changes nothing, and says which axis and why. Pass `allowSizingChange: true` to switch it to Fixed on purpose; the response lists the switch in `sizingChanged`. An axis whose size doesn't change is left as it is. To set Hug, Fill or Fixed sizing itself, use [`figma_set_layout`](#figma_set_layout).
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `nodeId` | string | — | Node to resize |
+| `width`, `height` | number | — | New size in pixels |
+| `withConstraints` | boolean | `true` | Apply child constraints while resizing |
+| `allowSizingChange` | boolean | `false` | Switch a Hug or Fill axis to Fixed so the new size applies |
+
+The message reports the node's actual size after the call. If it differs from the request, the response carries a `warning`.
 
 ---
 
@@ -2186,17 +2673,18 @@ figma_move_node({
 
 ### `figma_clone_node`
 
-Create a copy of a node.
+Create a copy of a node. The copy goes right after the original in the same parent, at the same position (in an auto-layout parent it takes the next slot), or into `parentId` when given. It never lands on whatever page happens to be open.
 
 **Usage:**
 ```javascript
 figma_clone_node({
-  nodeId: "123:456"
+  nodeId: "123:456",
+  parentId: "5001:8840"   // optional: a page, section or frame to put the copy in
 })
 ```
 
 **Returns:**
-- New node ID of the clone
+- The copy's id, name and position, its `parent` and the `page` it is on
 
 ---
 
@@ -2231,21 +2719,33 @@ figma_rename_node({
 
 ### `figma_set_text`
 
-Set the text content of a text node.
+Set the text content of a text node, and optionally its font size, family and style, text wrap style, and variable-font axes. It works on a text layer inside a component instance too (the layer's fonts are loaded first): use it for text the component has no property for, and `figma_set_instance_properties` where it has one.
 
 **Usage:**
 ```javascript
 figma_set_text({
   nodeId: "123:456",
-  characters: "Hello World"
+  text: "Hello World",
+  fontFamily: "Inter",     // optional
+  fontStyle: "Semi Bold",  // optional; "SemiBold" is corrected
+  fontSize: 16             // optional
+})
+
+// Styling only: leave out text
+figma_set_text({
+  nodeId: "123:456",
+  textWrapStyle: "BALANCE",          // AUTO | BALANCE | PRETTY, like CSS text-wrap
+  fontVariations: { wght: 550 }      // variable-font axes by OpenType tag
 })
 ```
+
+`fontVariations` works with variable fonts. Unknown axes are rejected with the font's real axes listed (Inter has `slnt` and `wght`), and a static font is rejected. Axes you leave out keep the values of the named style.
 
 ---
 
 ### `figma_set_fills`
 
-Set the fill colors of a node.
+Set the fill colors of a node. Colors can be hex or any CSS color: `rgb()`, `hsl()`, `oklch()`, `oklab()`, `lab()`, `lch()` or `color(display-p3 …)`.
 
 **Usage:**
 ```javascript
@@ -2253,13 +2753,20 @@ figma_set_fills({
   nodeId: "123:456",
   fills: [{ type: "SOLID", color: "#FF0000" }]
 })
+
+figma_set_fills({
+  nodeId: "123:456",
+  fills: [{ type: "SOLID", color: "oklch(62% 0.19 255)" }]
+})
 ```
+
+OKLCH and Display P3 colors keep their source color space in Figma, but only on fully opaque paints. Figma stores a paint below 100% opacity as sRGB, and the result says so. In a file using the sRGB color profile, wide-gamut colors display clamped to sRGB. Pass `variableId` on a fill to bind it to a color variable.
 
 ---
 
 ### `figma_set_strokes`
 
-Set the stroke colors of a node.
+Set the stroke colors of a node. Colors take the same formats as `figma_set_fills`.
 
 **Usage:**
 ```javascript
@@ -2272,6 +2779,44 @@ figma_set_strokes({
 
 ---
 
+### `figma_set_layout`
+
+Set a frame's auto layout or grid layout in one call, and place its children. Only the fields you pass change, and the tool returns the resulting layout.
+
+Turning auto layout on keeps the frame's current size (Figma would otherwise make it hug its children). Turning wrap on for a frame whose main axis hugs fixes that axis at its current size so the children can wrap, and the result's `notes` says so; pass `width`, `height` or sizing to choose otherwise.
+
+**Auto layout:**
+```javascript
+figma_set_layout({
+  nodeId: "123:456",
+  mode: "HORIZONTAL",
+  gap: 12,
+  padding: { top: 16, right: 24, bottom: 16, left: 24 },   // or one number
+  primaryAlign: "SPACE_EVENLY",       // MIN | CENTER | MAX | SPACE_BETWEEN | SPACE_EVENLY | SPACE_AROUND
+  counterAlign: "CENTER",             // MIN | CENTER | MAX | BASELINE
+  wrap: true, counterAxisGap: 8, alignContent: "SPACE_BETWEEN",
+  horizontalSizing: "FILL", verticalSizing: "HUG"
+})
+```
+
+**Grid layout:**
+```javascript
+figma_set_layout({
+  nodeId: "123:456",
+  mode: "GRID",
+  gap: 16,
+  grid: { columns: "240px 1fr 1fr", rows: "auto 1fr" },
+  children: [
+    { nodeId: "123:457", row: 0, column: 0, rowSpan: 2 },
+    { nodeId: "123:458", row: 0, column: 1, columnSpan: 2, horizontalAlign: "CENTER" }
+  ]
+})
+```
+
+Grid tracks are written CSS-style: `Nfr` (flexible), `Npx` or a bare number (fixed), `auto` (hug content), and `repeat(n, …)`. A number means that many equal columns or rows. `grid.autoRows: true` adds and removes rows as children are added, and `grid.autoFlow: true` places children in order instead of by row and column. A child given by id that isn't in the frame yet is moved into it, at its row and column on a grid. Options that don't fit the frame's mode are refused with the reason, for example a grid option on a vertical stack.
+
+---
+
 ### `figma_create_child`
 
 Create a child node inside a parent.
@@ -2280,10 +2825,21 @@ Create a child node inside a parent.
 ```javascript
 figma_create_child({
   parentId: "123:456",
-  type: "FRAME",
-  name: "New Frame"
+  nodeType: "FRAME",            // RECTANGLE, ELLIPSE, FRAME, TEXT or LINE
+  properties: {
+    name: "New Frame",
+    x: 0, y: 0, width: 320, height: 200,
+    fills: [{ type: "SOLID", color: "#FFFFFF" }]
+  }
 })
+
+figma_create_child({ parentId: "123:456", nodeType: "TEXT", properties: { text: "Hello" } })
 ```
+
+**Parameters:**
+- `parentId` (required): The section or frame to create the node in
+- `nodeType` (required): `RECTANGLE`, `ELLIPSE`, `FRAME`, `TEXT` or `LINE`
+- `properties` (optional): `name`, `x`, `y`, `width`, `height` (default 100 × 100), `fills` (hex) and `text` (TEXT only)
 
 ---
 
@@ -2298,16 +2854,18 @@ Add a new property to a component.
 figma_add_component_property({
   nodeId: "123:456",
   propertyName: "Show Icon",
-  propertyType: "BOOLEAN",
+  type: "BOOLEAN",
   defaultValue: true
 })
 ```
 
 **Parameters:**
-- `nodeId` (required): Component node ID
+- `nodeId` (required): Component or component set node ID
 - `propertyName` (required): Name for the new property
-- `propertyType` (required): `"BOOLEAN"`, `"TEXT"`, `"INSTANCE_SWAP"`, or `"VARIANT"`
-- `defaultValue` (required): Default value for the property
+- `type` (required): `"BOOLEAN"`, `"TEXT"`, `"INSTANCE_SWAP"`, `"VARIANT"` or `"SLOT"` (for new slots, prefer `figma_create_slot`)
+- `defaultValue`: Required for TEXT (a string), INSTANCE_SWAP (a component id) and VARIANT (a non-empty option name). Optional for BOOLEAN (default `false`). Leave out for SLOT.
+- `description` (optional): Property description (SLOT only)
+- `preferredValues` (optional): Preferred components as `[{ type: "COMPONENT" | "COMPONENT_SET", key }]` (INSTANCE_SWAP and SLOT only)
 
 ---
 
@@ -2379,7 +2937,9 @@ figma_audit_design_system_report({ forceRefresh: true })
 
 **Every finding ends with a remediation verdict** — whether this MCP can fix it (`design`: auto-fixable via write tools like `figma_rename_variable` / `figma_set_description` / `figma_rename_mode`), can fix it after a design decision (`design-assisted`: e.g. contrast hues, alias tiering), or the work needs a human (`manual`: e.g. missing core components). Reports name the exact tools, so the natural next step is asking your agent to apply the fixes.
 
-**Local Mode only** (requires the Desktop Bridge for live data; REST fallback works with a Figma token).
+**How the token checks treat primitives:** palettes and scales are supposed to have appearance names (`blue/500`) and raw values, so variable naming and alias usage judge only the tokens outside the primitive tier. A collection named as a tier (Primitives, `_Primitives`, `DSPrimitives`, Core, Base, Globals, Tier 1, …) is one unless it's mostly aliases across several modes; a Primitives collection that aliases a brand root still counts. Variables named under a tier path (`primitive/color/…`, `core/…`) are primitives wherever they live, including multi-mode brand collections. An unnamed collection is a tier only when at least 80% of its values are raw, it has one mode (themes have modes; palettes don't), and either most names end in a scale step (`blue/500`, `primary/100`, `A100`, `size/m`) or other collections alias into it and its names aren't role names (`blue/light` yes, `bg/accent` no). So a palette in its own library file counts, and a hard-coded Light/Dark theme or semantic layer doesn't, whatever its names. Size doesn't decide it either: a theme with many modes can hold the most raw values in a file while being mostly aliases. Alias usage reports the share of aliases among values outside the primitive tier, lists only those tokens as examples, and is not applicable to a primitives-only library. Collections with no aliases and no colors (motion timing) are left out, since they have nothing to alias into. Variable naming flags a name whose leaf, after trailing scale steps, starts with a hue or is a shade plus a hue: `Color / Blue / 500`, `blue/A100`, `blueA/9`, `lightBlue/500` and `darkgray` are flagged; `text/onWhite`, `bg/neutralSubtle` and `label/coral/fgColor/active` aren't.
+
+**Local and Cloud Mode** (the Desktop Bridge gives live data; without it, the REST fallback works with a Figma token).
 
 **Usage:**
 ```javascript
@@ -2492,34 +3052,38 @@ figma_get_design_system_summary()
 ```
 
 **Returns:**
-- Component count and categories
-- Variable collections and counts
-- Style summary (colors, text, effects)
-- Page structure overview
+- `components`: every component a designer can use, by name (`names`). A folder with more than 12 members (an icon set) is one `Icon/… (312)` line. `hidden` counts private (`.`, `_`), archived and deprecated components; `more` counts any beyond the 150-line cap. Nothing is left out without being counted.
+- `categories`: the top-level folders of component names with their counts (the 40 largest; `categoriesTotal` is the full number). Left out, with a note, when names have no folders and each component would be its own category.
+- `tokens`: counts per kind and the collection names; `collectionModes` gives the mode names of each collection that has more than one, the default first (a component can depend on a mode). `spacing` counts the number variables that gaps and padding take, read from their scopes (`GAP`), else their name, else their collection's name; `scale` is their values. `otherNumbers` counts the remaining number variables by kind (`radius`, `size`, `borderWidth`, `opacity`, `effect`, and `number` for one nothing identifies, such as an angle). `typography` counts the file's text styles plus the variables that drive type (font size, weight, line height, family). `effects` counts effect styles.
+- `totals`: components, component sets and tokens.
+- `specs`: Figma Specs documents in the file (title and page).
 
 ---
 
 ### `figma_get_token_values`
 
-Get token values from the design-system cache, by type, in each collection's default mode (aliases resolved).
+Get token names and values by type, in each collection's default mode.
 
 **Mode:** Local (not available in Cloud Mode)
 
 **Usage:**
 ```javascript
 figma_get_token_values({
-  type: "spacing",    // Optional: colors | spacing | typography | styles | other | all (default)
-  filter: "gap",      // Optional: substring of the token name
-  limit: 50           // Optional: max tokens per type (default 50, max 100)
+  type: "colors",      // "colors", "spacing", "typography" or "all" (default: "all")
+  filter: "primary",   // optional: match token names
+  limit: 50            // default: 50
 })
 ```
 
-**Returns:**
-- `colors` — color variables as hex, with their scopes
-- `spacing` — number variables scoped to gap or width/height (or unscoped)
-- `typography` — local text styles (family, size, weight, line height, letter spacing)
-- `styles` — local color (paint), effect and layout-grid styles with their values
-- `other` — every other variable (corner radius, font size, line height, letter spacing, stroke, string, boolean), each with its `type`
+Use it after `figma_get_design_system_summary` to get the values behind specific tokens.
+
+**Returns** `tokens`, with up to `limit` entries per group:
+- `colors`: name → `{ value, scopes }`, the value a hex.
+- `spacing`: name → `{ value }` in px, for the variables gaps and padding take.
+- `numbers` (with `type: "spacing"` or `"all"`): the other number variables, name → `{ value, kind }`, where `kind` is `radius`, `size`, `borderWidth`, `opacity`, `effect` or `number`.
+- `typography`: text styles (`textStyle: true`, family, style, size, `styleId`), then the variables that drive type.
+
+Aliases are followed to their value. `value` is `null` when the alias leads to a variable that is not in the file (a library variable). A name used in more than one collection is listed as `Collection/name`, the form `figma_bind_tokens` takes. For other modes use `figma_get_variables`.
 
 ---
 
@@ -2545,9 +3109,48 @@ figma_get_token_values({
 | Create UI components | `figma_execute` | Buttons, cards, modals |
 | Create frames/layouts | `figma_execute` | Auto-layout containers |
 | Add text | `figma_execute` | Labels, headings, paragraphs |
-| Create shapes | `figma_execute` | Icons, decorations |
+| Create shapes | `figma_execute` | Decorations, dividers |
+| Draw or import icons and illustrations | `figma_import_svg` (not `figma_execute`) | Write the SVG, import it as a token-bound icon component |
+| Recreate a page that already exists as a site or localhost app | `figma_import_html` (not `figma_execute`) | Capture it as editable frames bound to the file's tokens |
 | Modify existing elements | `figma_execute` | Change colors, resize |
 | Create pages | `figma_execute` | Organize file structure |
+
+### For Assets
+
+| Task | Tool |
+|------|------|
+| Add an icon, logo or illustration | `figma_import_svg` |
+| Turn an icon folder into components and variant sets | `figma_import_svg` with `directory` and `variants.pattern` |
+| Update icons after they change in code | `figma_import_svg` again (updates in place) |
+| Place photos or other raster images | `figma_import_image` |
+| Export icons as SVG files for code | `figma_export_assets` with `vectors: "only"` on a set or frame (or `format: "SVG"` on the icon ids), and `svg.currentColor` |
+| Pull the icons and photos out of a screen | `figma_export_assets` with `vectors` or `images` |
+| Just look at a design | `figma_capture_screenshot` |
+
+### For Bringing Web Pages In
+
+| Task | Tool |
+|------|------|
+| Import a live page or your localhost app as editable frames | `figma_import_html` with `url` |
+| Import an HTML string or a mockup file | `figma_import_html` with `html` (and `baseUrl`), or a `file://` URL inside `FIGMA_HTML_IMPORT_FILE_ROOTS` (Local Mode) |
+| Preview what an import would produce, before writing | `figma_import_html` with `dryRun: true` |
+| Capture desktop and phone widths side by side | `figma_import_html` with several `viewports` |
+| Capture an open menu, hover or filled-in state | `figma_import_html` with `actions` |
+| Capture a page behind a login | `figma_import_html` in attach mode (`FIGMA_HTML_IMPORT_CDP_URL`, Local Mode) |
+| Measure how much of a built page uses the design system's tokens | `figma_import_html` with `designSystem: { mode: "report" }`, then `figma_audit_adherence` on the frames |
+| Build a screen from the design system's components instead | `figma_resolve_components` and `figma_instantiate_component` (the import makes plain frames) |
+
+### For Diagrams
+
+| Task | Tool |
+|------|------|
+| Draw a flowchart, state, sequence, ER, gantt or architecture diagram | `figjam_generate_diagram` with `mermaid` |
+| Draw from structured data, or with stickies, per-node colors or FigJam-only shapes | `figjam_generate_diagram` with `graph` |
+| Check Mermaid syntax and size without drawing | `figjam_generate_diagram` with `dryRun: true` |
+| Change a diagram already on the board | `figjam_replace_diagram` (not a second generate; call it by name) |
+| See what the team changed in a diagram | `figjam_read_diagram` with `diagramId` |
+| Turn a hand-drawn board or section into Mermaid | `figjam_read_diagram` with `nodeId`, `selection` or `page` |
+| Add one sticky, shape or connector | `figjam_create_sticky`, `figjam_create_shape_with_text`, `figjam_create_connector` |
 
 ### For Variable Management
 
@@ -2575,6 +3178,17 @@ figma_get_token_values({
 | Notify designers of parity drift | `figma_post_comment` |
 | Review existing feedback threads | `figma_get_comments` |
 | Clean up resolved feedback | `figma_delete_comment` |
+
+### For Code Connect
+
+| Task | Tool |
+|------|------|
+| Write code from a Figma frame in a repo that uses Code Connect | `figma_get_code_connect_map` first, then the snippets it returns |
+| Connect a Figma component to its code component | `figma_generate_code_connect` (review `mapping` and `unmatched`, then `write: true`) |
+| Check coverage and drift, or gate CI | `figma_audit_code_connect` with `failOn` / `minCoverage` |
+| See what Dev Mode will show | `figma_preview_code_connect` (Local Mode) |
+| Publish to Dev Mode | `figma_publish_code_connect`: dry run, then `dryRun: false` with the `planId` (Local Mode) |
+| Remove published Code Connect | `figma_unpublish_code_connect` (Local Mode) |
 
 ### Prerequisites Checklist
 
@@ -2791,8 +3405,195 @@ Any `codeInfo.changelog` entries you pass are still rendered, folded in as **Rel
 **Coverage limits** — the generated doc states these inline so an empty table is never misread as "nothing changed":
 - Figma's REST version snapshots **omit description and Dev Mode annotation edits**, raw layout/visual properties, and variable *value* changes. Structure (child layers), component property definitions, variable *bindings*, and renames are tracked, at depth 2
 - Version-history retention is plan-dependent, so lower tiers expose a shorter window
-- Reading version history requires the `file_versions:read` OAuth scope, or the **Versions** Read permission on a Personal Access Token. Without it the section degrades to an explanatory note rather than failing the doc
+- Reading version history requires the `file_versions:read` OAuth scope, or the **File versions** Read scope on a Personal Access Token. Without it the section degrades to an explanatory note rather than failing the doc
 - `git` history uses `--follow` (renames traced) only when exactly one path is resolved — git supports it for a single pathspec only
+
+---
+
+## 🔗 Code Connect Tools
+
+Map your Figma library to your real code components so Dev Mode and AI code generation use them. The mappings are files in your repo (`.figma.ts` templates plus `figma.config.json`). Generate, map and audit work in Local and Cloud Mode and never run your repo's CLI. Preview, publish and unpublish are Local Mode only: they run the Code Connect CLI installed in your repo, after you confirm. In Local Mode all six are in the `codeconnect` toolset. The [Code Connect guide](/code-connect) covers setup, token scopes and the whole flow.
+
+Figma's public APIs can't read mappings published from another repo or made in Figma's UI, so these tools work from your repo's files.
+
+### `figma_generate_code_connect`
+
+Generate Code Connect template files that map a Figma component or component set to your code component. Reads the component's properties live from Figma (any plan, published or not) and the code component's props from its source, then maps variants, booleans, text, instance swaps, slots and nested connected instances.
+
+**Mode:** Local / Cloud (Cloud: pass `codeSource` and `files`; content is returned, nothing is written)
+
+**Call this tool directly.** It writes files with `write: true`, so `figma_call` won't run it.
+
+**When to Use:**
+- Connecting a Figma component to the code component that implements it
+- Regenerating a mapping after the component's properties or the code's props changed
+
+**Usage:**
+```javascript
+// Generate, review the mapping, then write
+figma_generate_code_connect({ repoRoot: "/Users/me/acme-ui", targets: [{ nodeId: "42:100" }] })
+figma_generate_code_connect({
+  repoRoot: "/Users/me/acme-ui",
+  targets: [{
+    nodeId: "42:100",
+    codeComponent: { path: "src/components/Button.tsx", importFrom: "@acme/ui" },
+    propMap: [{ figmaProperty: "Size", codeProp: "size", values: [{ figma: "Large", code: "lg" }] }]
+  }],
+  write: true
+})
+
+// Cloud Mode: pass the code component's source and your existing Code Connect files
+figma_generate_code_connect({
+  targets: [{ figmaUrl: "https://www.figma.com/design/<key>/<name>?node-id=42-100" }],
+  codeSource: "export function Button(props: ButtonProps) { … }",
+  codeSourcePath: "src/components/Button.tsx",
+  files: [{ path: "figma.config.json", content: "{ \"codeConnect\": { \"include\": [\"src/**/*.figma.ts\"] } }" }]
+})
+```
+
+**Parameters:**
+- `targets` (required): 1–25 components. Each: `nodeId` (set, component, variant or instance; omit with one target for the current selection) or `figmaUrl`; `codeComponent` (`path`, `exportName`, `importFrom`, `tagName` for web components; discovered when omitted); `propMap` (per Figma property: `codeProp`, `omit`, or `values` mapping); `outputPath`
+- `repoRoot` (Local Mode; defaults to `FIGMA_CODE_CONNECT_ROOT`), `project` (the Code Connect project folder in a monorepo), `configPath`, `configs`
+- `files` (optional): inline file contents instead of a repo (Cloud Mode): up to 300 files, 256 KB each, 4 MB total
+- `codeSource` / `codeSourcePath` (optional): one component's source text and its repo-relative path
+- `format`: `auto` (default), `template` (`.figma.ts`), `react-parser` (legacy `figma.connect`, CLI 1.x only)
+- `framework`: `auto`, `react`, `web-components`, `other`. `language`: `ts` or `js`. `label`
+- `sourceUrl` (`auto`, `repo`, `relative`), `repoUrl`, `defaultBranch`: what `// source=` holds (a repo link shows in Dev Mode as a link)
+- `write` / `overwrite` (Local Mode): write the files; replace existing ones
+- `omitDefaultValues` (default true), `nestedInstances` (`connected`, `exposed`, `none`), `typesReference` (`auto`, `never`)
+- `manifestPath` (Local Mode) or `manifestJson`: a Custom Elements Manifest; `contractsDir` (Local Mode): recorded mapping decisions
+- `fileKey` (optional): the Figma file the targets are in; `includeContext`: include the Figma properties and layers per result
+
+**Returns:** per target: `status` (`generated`, `skeleton`, `error`), `file` (path, content, whether it was written), `mapping` (each property and value), `unmatched` (Figma properties and code props with no counterpart), `nestedInstances`, `warnings`; plus `config` (including a `suggested` config when `include` is missing), `cli` (whether the repo's CLI was found), `summary` and `next`.
+
+**Notes:** it never invents a prop the code doesn't declare. Generated templates use only what the map tool can render. Names from Figma or the repo that contain line breaks or control characters are refused rather than written into a file.
+
+### `figma_get_code_connect_map`
+
+For the instances in a frame (or the current selection), return the code component each one maps to through your repo's Code Connect files, with a snippet rendered from that instance's own property values and the imports it needs.
+
+**Mode:** Local / Cloud (Cloud: pass `files`)
+
+**When to Use:**
+- Before writing code from a design, so the code uses your real components
+- Checking which code component a Figma instance is
+
+**Usage:**
+```javascript
+figma_get_code_connect_map({ repoRoot: "/Users/me/acme-ui", nodeId: "120:4" })
+// The file isn't open in Figma: read it over REST
+figma_get_code_connect_map({ repoRoot: "/Users/me/acme-ui", figmaUrl: "https://www.figma.com/design/<key>/<name>?node-id=120-4" })
+```
+
+**Parameters:**
+- `nodeId` (default: the selection) or `figmaUrl`; `fileKey` (the file `nodeId` is in); `figmaSource` (`auto`, `bridge`, `rest`)
+- `repoRoot` (Local Mode) or `files`; `configs`
+- `label` (which label to show when a component has several), `includeNested`, `expandSlots`, `maxInstances` (1–500, default 100)
+
+**Returns:** `instances` (each with its component, property values and `codeConnect`: component name, snippet, imports, `renderStatus`, `approximations`), `unmapped` (components with no Code Connect, with counts), `foundInside` for connected instances inside unmapped ones, `labels`, `notes`.
+
+**Notes:** snippets are rendered locally from your templates, without running any code. Slot contents show as placeholders and anything not exact is listed under `approximations`; `figma_preview_code_connect` gives Figma-rendered snippets in Local Mode. Don't invent components for `unmapped` instances.
+
+### `figma_audit_code_connect`
+
+Check Code Connect for a Figma library against your repo: coverage per label and per `figma.config.json`, and drift.
+
+**Mode:** Local / Cloud (Cloud: pass `files`)
+
+**When to Use:**
+- Before publishing
+- In CI, to fail a pull request when mappings drift or coverage drops
+
+**Usage:**
+```javascript
+figma_audit_code_connect({ repoRoot: "/Users/me/acme-ui" })
+// CI gate over REST
+figma_audit_code_connect({ repoRoot: "/ci/checkout", figmaSource: "rest", libraryFileKey: "<key>", failOn: "error", minCoverage: 80 })
+```
+
+**Parameters:**
+- `repoRoot` (Local Mode) or `files`; `configs`
+- `libraryFileKey` (default: the file most Code Connect files point at), `fileKey`, `figmaSource`
+- `label` (audit one label), `checks` (`layers`, `codeProps`, `publishStatus`, `config`; all on by default), `suggest` (default true), `componentsDir`
+- `failOn` (`error` default, `warning`, `never`), `minCoverage` (0–100), `maxComponents` (up to 5,000, default 2,000)
+
+**Returns:** `status` (`pass` or `fail`) and `failedBecause`, `coverage` (overall, by label, by config), `mapped`, `unmapped` (with a suggested code counterpart), `private`, `issues` (errors first), `configs`, `notes`, `next`.
+
+**Notes:** drift includes templates pointing at deleted nodes or variants, property names or variant values that no longer exist, missing layers, unpublished components, duplicate mappings, and files Code Connect CLI 2.x would refuse. Read-only and static: it never runs the repo's CLI. Over REST it sees published components only.
+
+### `figma_preview_code_connect`
+
+Render Code Connect snippets on Figma's servers with your repo's `@figma/code-connect` CLI, to see what Dev Mode will show.
+
+**Mode:** Local only
+
+**Call this tool directly.** It runs code from your repo, so `figma_call` won't run it.
+
+**Usage:**
+```javascript
+figma_preview_code_connect({ repoRoot: "/Users/me/acme-ui", mode: "instances", nodeId: "120:4" })
+figma_preview_code_connect({ repoRoot: "/Users/me/acme-ui", mode: "combinations", files: ["src/components/Button.figma.ts"], properties: ["Size"] })
+```
+
+**Parameters:**
+- `mode` (required): `instances` (the instances in `nodeId` / `figmaUrl` / the selection) or `combinations` (property combinations of the components in `files`)
+- `repoRoot`, `project`, `configPath`, `label`
+- Instances: `nodeId`, `figmaUrl`, `fileKey`, `maxRuns` (up to 20, default 10), `budgetMs` (10–120 s, default 60 s)
+- Combinations: `files` (up to 20), `properties` (up to 10 names to vary), `maxCombinations` (up to 500, default 100), `unique` (default true)
+
+**Returns:** `results` (snippet, language, `renderedBy`: `figma` or `local`, `approximations`), `skipped`, `budget`, `notes`, and the scrubbed CLI `log`.
+
+**Notes:** runs the CLI installed in your repo with `FIGMA_ACCESS_TOKEN` from the server's environment and sends the template source and property values to Figma (`api.figma.com`). The first run asks you to trust that CLI. Values with commas or line breaks, nested-instance overrides and slot contents can't be passed to the CLI, so those snippets are marked approximate. Needs CLI 1.5 or later.
+
+### `figma_publish_code_connect`
+
+Publish your repo's Code Connect files to Figma with the repo's own `@figma/code-connect` CLI (never downloaded).
+
+**Mode:** Local only
+
+**Call this tool directly.** It replaces published Dev Mode snippets, so `figma_call` won't run it.
+
+**Usage:**
+```javascript
+// 1. Dry run (the default): parse, lint, get a planId. No token used.
+figma_publish_code_connect({ repoRoot: "/Users/me/acme-ui" })
+// 2. Publish: the same arguments plus dryRun: false and the planId. You confirm in a dialog.
+figma_publish_code_connect({ repoRoot: "/Users/me/acme-ui", dryRun: false, planId: "ccp_1a2b3c4d5e6f7a8b9c0d" })
+```
+
+**Parameters:**
+- `repoRoot`, `project`, `configPath`, `files` (up to 200; default: every file the project's `include` matches), `label`
+- `dryRun` (default true), `planId` (required with `dryRun: false`)
+- `force` (also replace mappings made in Figma's UI), `batchSize`, `allowUnreadableFiles`
+- `lint` (default true), `ignoreLintErrors`, `fileKey` (lint only docs pointing at that file)
+
+**Returns:** `planId`, `docs` and `count`, `config` (including the keys dropped from the config the CLI gets), `skipped`, `unreadable`, `lint`; after a real run, `publish` with `ok` (true only when every doc was published), `published`, `failed`, `uiConflicts`, `unreported`, `validationFailures` and, on a Professional plan, `activeSelection`; plus `warnings`, `exitCode`, the scrubbed `log` and `next`.
+
+**Notes:** the real run refuses with `CC_PLAN_MISMATCH` if the files, the arguments or the CLI changed since the dry run, and with `CC_LINT_BLOCKED` when docs have lint errors or couldn't be linted against Figma at that moment. Plans last 30 minutes in this server session. Publishing replaces the published snippets for those components and labels for everyone using the library. On a Professional plan, the first publish sets the plan's active library and framework. The token needs **Code Connect: Write** and **File content: Read**; it is never put on a command line or returned.
+
+### `figma_unpublish_code_connect`
+
+Remove published Code Connect from Figma with the repo's `@figma/code-connect` CLI: every component in your Code Connect files, or one component and label.
+
+**Mode:** Local only
+
+**Call this tool directly.** It deletes published mappings, so `figma_call` won't run it.
+
+**Usage:**
+```javascript
+figma_unpublish_code_connect({ repoRoot: "/Users/me/acme-ui", mode: "files" })
+figma_unpublish_code_connect({ repoRoot: "/Users/me/acme-ui", mode: "node", figmaUrl: "https://www.figma.com/design/<key>/<name>?node-id=42-100", label: "React" })
+// Then the same arguments plus dryRun: false and the planId
+```
+
+**Parameters:**
+- `mode` (required): `files` or `node`
+- `repoRoot`, `project`, `configPath`; `files` (files mode, up to 200); `figmaUrl` and `label` (node mode; `label` is required there)
+- `dryRun` (default true), `planId` (required with `dryRun: false`)
+
+**Returns:** `planId`, `targets` (what would be or was removed) and `count`; after a real run, `unpublish` with `ok`, `deleted`, `failed` and `noneFound`; plus `exitCode`, the scrubbed `log` and `next`.
+
+**Notes:** node mode removes whatever is published for that node and label, which may have come from another repo or from Figma's UI. Files mode can be undone by publishing the files again.
 
 ---
 
@@ -2800,30 +3601,38 @@ Any `codeInfo.changelog` entries you pass are still rendered, folded in as **Rel
 
 ### `figma_get_comments`
 
-Get comments on a Figma file. Returns comment threads with author, message, timestamps, and pinned node locations.
+Get comment threads on a Figma file. Each result is a root comment with its replies, sorted by latest activity, in a compact format by default.
 
 **When to Use:**
 - Reviewing feedback threads on a design file
-- Checking for open comments before a release
+- Checking for open comments on one component before a release
 - Retrieving comment IDs to reply to or delete
 
 **Usage:**
 ```javascript
 figma_get_comments({
   fileUrl: 'https://figma.com/design/abc123',
-  include_resolved: false,
-  as_md: true
+  node_id: '695:313',        // threads on this node and anything inside it
+  since: '2026-10-01',
+  limit: 30
 })
 ```
 
 **Parameters:**
-- `fileUrl` (optional): Figma file URL (uses current URL if omitted)
+- `fileUrl` (optional): Figma file URL (uses current URL if omitted). A `node-id` in the URL does not filter comments; pass `node_id`.
 - `as_md` (optional): Return comment message bodies as markdown (default: false)
-- `include_resolved` (optional): Include resolved comment threads (default: false)
+- `include_resolved` (optional): Include resolved threads (default: false)
+- `node_id` (optional): Only threads pinned to this node (`695:313` or `695-313`)
+- `include_nested` (optional): With `node_id`, also match threads pinned to nodes inside it (default: true)
+- `thread_id` (optional): Only the thread containing this comment ID (root or reply), even if resolved
+- `since` (optional): ISO date/time; only threads with activity at or after it
+- `limit` (optional): Maximum threads to return, 1–200 (default: 30)
+- `offset` (optional): Threads to skip, for paging (default: 0)
+- `format` (optional): `compact` (default) or `full` for raw Figma API comment objects
 
 **Returns:**
-- `comments`: Array of comment objects with `id`, `message`, `user`, `created_at`, `resolved_at`, `client_meta` (pinned location)
-- `summary`: Total, active, resolved, and returned counts
+- `comments`: Threads. Compact threads have `id`, `author`, `created_at`, `message`, `node_id`, `resolved_at`, `reactions` (counts by emoji) and `replies`.
+- `summary`: `total`, `active` and `resolved` thread counts; `comments_total` (every comment, including replies); `matched` (threads that passed the filters); `returned`, `offset` and `has_more` for paging
 
 ---
 
@@ -3076,6 +3885,215 @@ figma_set_image_fill({
 
 ---
 
+## 📥 Import & Export Tools
+
+Bring SVG icons, illustrations, images and web pages into Figma, and export what code needs. They all run through the Desktop Bridge plugin (no plugin re-import, no token except for export links). In Local Mode they are in the `assets` toolset. The [Import & Export guide](/import-export) walks through the workflows.
+
+### `figma_import_svg`
+
+Import SVG markup as editable vector layers: one SVG or a batch, and in Local Mode `.svg` files or a whole folder. Makes icon components and variant sets, binds color to a COLOR variable, and updates existing icons in place on re-import. Also how the AI draws a new icon or illustration: it writes the SVG and imports it.
+
+**Mode:** Local / Cloud (Cloud: inline markup only, up to 100 SVGs per call)
+
+**Call this tool directly.** It can replace component artwork, so `figma_call` won't run it.
+
+**When to Use:**
+- Adding icons, logos and illustrations, or drawing new ones
+- Turning an icon folder into components and variant sets bound to your icon color token
+- Re-syncing icons after they change in code, so every instance updates
+
+**Usage:**
+```javascript
+// An icon folder → variant sets, color bound to a token
+figma_import_svg({
+  directory: "/Users/me/app/src/icons",      // Local Mode only
+  recursive: true,
+  variants: { pattern: "{Size}/{Style}/{name}" },
+  namePrefix: "Icon/",
+  color: { variable: "icon/default" }
+})
+
+// Re-sync after icons changed in code: the same call. Changed icons update in place
+// (instances follow); unchanged ones are skipped. You're asked first when an icon
+// has instances or the library is published, and a restore version is saved.
+figma_import_svg({ directory: "/Users/me/app/src/icons", recursive: true, variants: { pattern: "{Size}/{Style}/{name}" }, namePrefix: "Icon/", color: { variable: "icon/default" } })
+// Preview first with dryRun: true (reports updates and the question a real run would ask)
+
+// Draw an icon: the AI writes the SVG
+figma_import_svg({
+  svgs: [{ name: "rocket", markup: "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\">…</svg>" }],
+  asComponent: true, size: 24, namePrefix: "Icon/", color: { variable: "icon/default" }, flatten: true
+})
+```
+
+**Parameters:**
+- `svgs` (optional): `[{ markup, name?, description? }]`, up to 200 (16 MB total). Cloud Mode: up to 100
+- `paths` / `directory` (optional, Local Mode only): absolute `.svg` file paths, or a folder; `recursive` (up to 6 levels), `offset` and `limit` page through a big folder (`remaining.nextOffset` in the response)
+- `name`, `namePrefix`, `description` (optional): names and component descriptions
+- `parentId`, `x`, `y` (optional): where the result goes. Default: clear space on the current page (Slides: the focused slide)
+- `size` (optional): fit inside `size × size`; with `asComponent`, the component frame is exactly that size, art centered. `width` / `height` fit one side. `scaleStrokes` (default true)
+- `asComponent` (optional): one component per SVG (Design files only). `flatten`: merge an icon into one vector so later updates keep instance overrides
+- `variants` (optional): `{ pattern, axes? }`. `{name}` plus one `{Axis}` per variant property, e.g. `{name}-{Size}` or `{Size}/{Style}/{name}`
+- `color` (optional): `variable` (local, by name or id), `variableKey` (library), or `value` (literal); `apply` (`auto`, `currentColor`, `all`); `targets` (`fills`, `strokes`)
+- `onExisting` (optional): `update` (default), `skip`, `duplicate`. `keepOverrides`: only update icons whose layer structure is unchanged. `force`: re-apply unchanged artwork. `matchScope`: `file` (default) or `page`
+- `layout` (optional): `container` (`auto`, `section`, `frame`, `none`), `containerName`, `columns`, `gap`, `padding`
+- `focus` (default true), `dryRun`, `resumeRunId` (continue an interrupted run), `verbose`
+- `fileKey` (optional, Local Mode only): run in another open file
+
+**Returns:** `summary` counts, `items` (failed, conflicting, skipped and updated first, each with its reason), compact `created` and `unchanged` lists, `componentSets`, `container`, `restorePoint` (when a version was saved), `remaining` (paging), `incomplete` (when the run stopped early, with a `runId`) and a `hint` naming the node to screenshot.
+
+**Notes:** scripts, event handlers, `foreignObject` and external links are removed before Figma sees the markup. FigJam and Slides import plain vectors (no components; FigJam has no variables, so use `color.value` there). Dev Mode is read-only.
+
+---
+
+### `figma_import_image`
+
+Import PNG, JPEG or GIF images: as new layers with an image fill, or as the fill of existing layers. Base64 data (a `data:` URL is fine), or in Local Mode file paths and folders.
+
+**Mode:** Local / Cloud (Cloud: base64 only, up to 50 images per call)
+
+**Usage:**
+```javascript
+// New layers at the image's size; a @2x file is placed at 1x
+figma_import_image({ images: [{ path: "/Users/me/app/public/hero@2x.png" }] })   // Local Mode
+
+// A folder of photos in a grid, each 320 wide
+figma_import_image({ directory: "/Users/me/app/public/team", width: 320 })      // Local Mode
+
+// Into existing layers
+figma_import_image({ images: [{ data: "iVBORw0KGgo…", nodeIds: ["12:40", "12:41"] }], scaleMode: "CROP" })
+```
+
+**Parameters:**
+- `images` (optional): `[{ data? | path?, name?, nodeIds? }]`, up to 100 (32 MB of base64 in total). `nodeIds` puts that image into those layers' fills
+- `directory`, `recursive`, `offset`, `limit` (optional, Local Mode only): import a folder's `.png`, `.jpg`, `.jpeg` and `.gif` files
+- `nodeIds` (optional): with exactly one image, same as `images[0].nodeIds`
+- `parentId`, `x`, `y` (optional): where new layers go
+- `width`, `height`, `fit` (`contain` default, `exact`), `density` (default from an `@2x`/`@3x` name, else 1)
+- `scaleMode` (optional): `FILL` (default), `FIT`, `CROP`, `TILE`
+- `nodeType` (optional): `rectangle` (default) or `frame`
+- `layout`, `focus`, `dryRun`, `resumeRunId`, `verbose`, `fileKey` (Local Mode only): as in `figma_import_svg`
+
+**Returns:** `summary`, `items` (failed and filled first), compact `created` rows with each `imageHash`, `container`, `remaining`, `incomplete` and a `hint`.
+
+**Notes:** up to 8 MB and 4096 px per side per image. The type is read from the bytes: WebP, HEIC, AVIF, BMP, TIFF and SVG are refused with a message (use `figma_import_svg` for SVG). Layers that are filled aren't moved or selected.
+
+---
+
+### `figma_import_html`
+
+Capture a web page, a localhost dev server or an HTML string as editable layers in the open Design file. The page renders in headless Chrome at 1–4 viewport widths; each width becomes a frame, side by side in a new Section. Containers get auto layout only where a simulation of Figma's layout reproduces the rendered positions (flexbox, grid, stacked blocks, inline rows); the rest keep absolute positions. Text, images, inline SVG, gradients, borders, radii and shadows come across editable, and values that match the file's variables, text styles and effect styles are bound to them.
+
+**Mode:** Local / Cloud (Cloud: public http(s) URLs and HTML strings only, private and loopback addresses refused, up to 6 frames per call, daily quota per sign-in token)
+
+It only adds a new import and never changes existing layers, so `figma_call` can run it in Local Mode.
+
+**When to Use:**
+- Recreating a live page or your localhost app in Figma as a starting point for design work
+- Capturing a state (open menu, hover, filled form, dark mode, phone width) as a frame
+- Measuring how much of a built page uses the design system's tokens, and listing the values that don't
+
+**Usage:**
+```javascript
+// Preview without writing: layer counts, outline, fonts, token coverage
+figma_import_html({ url: "https://example.com/pricing", viewports: [{ width: 1440 }, { width: 390 }], dryRun: true })
+
+// Import two parts of a page as separate frames, without the chat widget
+figma_import_html({ url: "http://localhost:3000/", selectors: [".hero", "#pricing"], exclude: ["#intercom-container"] })
+
+// A state: open the menu first, capture in dark mode
+figma_import_html({
+  url: "http://localhost:5173/",
+  actions: [{ type: "click", selector: "[aria-label=Menu]" }],
+  colorScheme: "dark"
+})
+
+// An HTML string with relative assets, matched against library variables too
+figma_import_html({ html: "<!doctype html>…", baseUrl: "https://example.com/", designSystem: { sources: ["local", "library"] } })
+```
+
+**Parameters:**
+- `url` or `html` (one of them): http(s) URL (Local Mode also allows localhost/LAN and `file://` inside `FIGMA_HTML_IMPORT_FILE_ROOTS`), or an HTML document up to 5 MB. `baseUrl` (with `html`): base for relative URLs
+- `viewports` (optional): 1–4 of `{ width, height?, name?, deviceScaleFactor?, mobile? }`. Default `[{ width: 1440 }]`; widths under 768 emulate a phone
+- `colorScheme` (optional): `light` (default) or `dark`
+- `fullPage`, `maxHeight`, `expandScrollContainers` (optional): how much height to capture (default the full page, up to 16,000 px)
+- `selectors`, `selectorAll`, `exclude`, `hideOverlays` (optional): capture elements as separate frames, leave elements out, hide cookie banners and modals (default on)
+- `actions` (optional): up to 20 `hover`, `click`, `focus`, `type`, `press`, `wait`, `waitFor`, `scrollTo` steps before capture. Typing into password and payment fields is refused
+- `waitForSelector`, `settleMs`, `javascript`, `freezeAnimations` (optional): loading and timing
+- `autoLayout` (optional): `exact` (default: within 1 px), `relaxed` (4 px), `off`
+- `simplify`, `images`, `rasterizeUnsupported`, `maxLayers` (optional): structure, image handling, screenshots of what Figma can't represent, layer budget per frame (4,000 default; Cloud caps at 3,000)
+- `designSystem` (optional): `mode` (`bind` default, `report`, `off`), `sources` (`["local"]` default; add `"library"` to import and match library variables), `allowLibraryImport`, `colorTolerance`, `lengthTolerance`, `bindSizes`, `bindOnNameMatch`, `textStyles`, `effectStyles`, `modes`, `maxLibraryVariables`
+- `fontFallback`, `fontMap` (optional): font substitutes
+- `placement` (optional): `parentId` (page, section or frame), `x`, `y`, `section`, `name`
+- `verifyFidelity`, `includeReferenceScreenshot` (optional): compare with the browser screenshot
+- `timeoutMs`, `totalTimeoutMs` (optional): per viewport (default 45 s) and per call (default 5 minutes Local, 4 minutes Cloud)
+- `onError` (optional): `cleanup` (default: remove a partial import) or `keep`
+- `dryRun` (optional): analyze without writing to Figma
+- `fileKey` (optional, Local Mode only): build in another open file
+
+**Returns:** JSON with `container` (its `createdByImport` says whether deleting it removes exactly the import), `frames` (node ids, sizes, layer counts, `autoLayoutFrames`/`absoluteFrames`, `layoutFallbacks`, optional `fidelity`), `fonts.used` and `fonts.substitutions`, `tokens` (`coverage` per bucket, `unmatched`, `drift`, `ambiguous`, `libraries`, `note`), `warnings`, `timing`, and `outline` in dry runs.
+
+**Notes:** each call adds another import, so after a timeout or error check the canvas before retrying. Report `tokens.unmatched` as gaps instead of creating tokens. The import is plain frames, not component instances. Local Mode needs Chrome, Chromium, Edge or Brave installed (`FIGMA_HTML_IMPORT_BROWSER` picks one); signed-in pages can be captured in your own Chrome with `FIGMA_HTML_IMPORT_CDP_URL` (attach mode). Layer names and text come from the page and are treated as data. See the [Import & Export guide](/import-export#web-pages-and-html) and [Security](/security#web-page-capture).
+
+---
+
+### `figma_export_assets`
+
+Export layers for code: PNG, JPG, SVG or PDF renders of up to 50 nodes, the SVGs of icon and logo layers found inside them, and the original image files behind image fills. Renders come from the live file through the Desktop Bridge: any plan, no token, unsaved changes included.
+
+**Mode:** Local / Cloud (Cloud: `inline` or `urls`)
+
+**Call this tool directly.** It writes files (and can replace them with `overwrite: true`), so `figma_call` won't run it.
+
+**When to Use:**
+- Writing icons as code-ready SVGs into a repo
+- Exporting the icons, logos and photos used in a screen
+- Exporting with each layer's Export panel settings, in batches
+- Getting downloadable links from Cloud Mode
+
+**Usage:**
+```javascript
+// Icons as code-ready SVGs, one file per icon, one subfolder per set
+figma_export_assets({
+  nodeIds: ["12:39"],                 // an icon set, or a frame of icons
+  vectors: "only",                    // each icon inside it as its own SVG (vectors are always SVG)
+  svg: { currentColor: true, removeSize: true },
+  outputDir: "/Users/me/app/src/icons",
+  fileName: "{set}/{variant}"
+})
+// format: "SVG" on the set itself gives one SVG of the whole set; pass variant ids for single icons
+
+// The icons and logos inside a screen, plus the screen render
+figma_export_assets({ nodeIds: ["40:2"], vectors: "include", outputDir: "/Users/me/app/src/assets" })
+
+// Only the original photos behind image fills
+figma_export_assets({ nodeIds: ["40:2"], images: "only", outputDir: "/Users/me/app/public/img" })
+
+// Cloud Mode: Figma-hosted links
+figma_export_assets({ nodeIds: ["40:2", "40:7"], format: "PNG", scale: 2, output: "urls" })
+```
+
+**Parameters:**
+- `nodeIds` (optional): up to 50. Default: the current selection
+- `format` (optional): `PNG`, `JPG`, `SVG`, `PDF`. Omit to use each node's Export panel settings (PNG 1x when it has none)
+- `scale` (0.01–4), `width`, `height` (optional, PNG/JPG, one of them)
+- `svg` (optional): `outlineText`, `includeIds`, `simplifyStroke`, `currentColor` (single-color SVGs use `currentColor`), `removeSize` (keep only the `viewBox`)
+- `contentsOnly`, `useAbsoluteBounds`, `colorProfile` (optional): as in Figma's export
+- `vectors` (optional): `none` (default), `include`, `only`: SVGs of the vector layers inside the nodes (icons, logos), deduplicated by main component
+- `images` (optional): `none` (default), `include`, `only`: original image files from image fills. `imageHashes` exports images by hash
+- `output` (optional): `files` (Local Mode default), `inline` (Cloud Mode default), `urls` (needs a Figma token; renders the last saved version; links expire)
+- `outputDir` (optional, Local Mode only): absolute folder. Default: a new folder in the OS temp directory
+- `fileName` (optional): template without extension. Tokens `{name}`, `{path}`, `{leaf}`, `{set}`, `{variant}`, `{id}`, `{page}`; `/` makes subfolders. Default `{name}`
+- `overwrite` (optional): replace existing files (default false: existing files are skipped)
+- `inlineSvgKB` (optional): SVG text budget for `inline` (default 96, up to 512)
+- `fileKey` (optional, Local Mode only): export from another open file
+
+**Returns:** JSON with `assets`, `vectors` and `images` (each with path, link or inline data reference, size and bytes), `skipped` with reasons, `notes`, `incomplete` and `totals`. With `output: "inline"`, PNG/JPG images follow as image content blocks and small PDFs as embedded resources.
+
+**Notes:** to just look at a design, use `figma_capture_screenshot`. Files are written only inside `outputDir`, never through symbolic links.
+
+---
+
 ## 🔍 Accessibility Tools
 
 Three tools provide full-spectrum accessibility coverage across design and code — without maintaining a rule database. Design-side checks are bounded by Figma's API; code-side checks delegate to axe-core (Deque).
@@ -3123,8 +4141,8 @@ figma_lint_design({
 
 **Parameters:**
 - `nodeId` (optional): Node ID to lint (defaults to current page)
-- `rules` (optional): Rule filter — `["all"]` (default), `["wcag"]` (14 rules), `["design-system"]`, `["layout"]`, or specific rule IDs
-- `maxDepth` (optional): Maximum tree depth to traverse (default: 10)
+- `rules` (optional): Rule filter — default `["wcag", "design-system", "layout"]`; also `["best-practice"]`, `["all"]`, or specific rule IDs
+- `maxDepth` (optional): Maximum tree depth to traverse (default: 10). When it stops the walk, the result says so in `skipped`
 - `maxFindings` (optional): Maximum findings before stopping (default: 100)
 
 **Rule Groups:**
@@ -3142,15 +4160,15 @@ Each finding includes a `wcagLevel` field (`a`, `aa`, or `best-practice`) so tea
 | Rule | Severity | Level | Description |
 |------|----------|-------|-------------|
 | `wcag-contrast` | critical | AA | Text contrast below 4.5:1 (3:1 for large text ≥24px or ≥18.5px bold) |
-| `wcag-non-text-contrast` | critical | AA | UI component/graphical object below 3:1 against background |
+| `wcag-non-text-contrast` | critical | AA | UI component/graphical object below 3:1 against background. A placed instance is checked as the component it is, whatever its layer was renamed to |
 | `wcag-color-only` | critical | A | Information conveyed only through color (no icon/border indicator) |
 | `wcag-target-size` | critical | AA | Interactive elements smaller than 24x24px |
-| `wcag-focus-indicator` | critical | AA | Interactive component missing focus variant or visible indicator — blocker for keyboard users |
-| `wcag-disabled-no-context` | warning | AA | Disabled variant has no tooltip/helper text explaining why disabled. Recommends aria-disabled over HTML disabled to keep element focusable for screen readers. |
+| `wcag-focus-indicator` | critical | AA | Interactive component missing a focus variant, or a focus variant with no ring, outline or shadow (on the variant or its layers) that its non-focus state doesn't already have — blocker for keyboard users |
+| `wcag-disabled-no-context` | info | Best practice | A component set with disabled variants whose description gives no guidance on explaining a disabled state where it's used (helper text, or a tooltip on an `aria-disabled` control). Reported once per set; native `disabled` conforms to WCAG. |
 | `wcag-text-size` | warning | best-practice | Text below 12px (readability best practice — WCAG 1.4.4 is about zoom support, not minimum size) |
 | `wcag-letter-spacing` | warning | best-practice | Negative letter spacing harms readability |
 | `wcag-image-alt` | warning | A | Image fills without description annotation |
-| `wcag-heading-hierarchy` | warning | A | Heading levels skip (e.g., H1 → H3) |
+| `wcag-heading-hierarchy` | warning | A | Heading levels skip (e.g., H1 → H3). Levels are read only where the design states them: `H2` / `Heading 3` in a layer, text style or component name, or a `Level` property. Never guessed from font size |
 | `wcag-reflow` | warning | AA | Fixed-position frames; content must support 320px min width (400% zoom on 1280px) |
 | `wcag-reading-order` | warning | A | Layer order doesn't match visual reading order |
 | `wcag-line-height` | info | best-practice | Line height below 1.5x (WCAG 1.4.12 requires supporting user overrides, not specific defaults) |
@@ -3158,8 +4176,8 @@ Each finding includes a `wcagLevel` field (`a`, `aa`, or `best-practice`) so tea
 | `token-misuse` | warning | — | Variable name prefix doesn't match usage (e.g., bg/* token as text fill) |
 | `hardcoded-color` | warning | — | Solid fills not bound to a variable or style |
 | `no-text-style` | warning | — | Text nodes without an applied text style |
-| `default-name` | warning | — | Nodes with generic Figma names |
-| `detached-component` | warning | — | Frames with component naming but not a component |
+| `default-name` | warning | — | Layers with generic Figma names (`Frame 12`). Instances are exempt: one named after its component is correctly named |
+| `detached-component` | warning | — | Frames Figma records as detached from an instance (`detachedFrom` names the component). A `/` in a frame's name is not a signal |
 | `no-autolayout` | warning | — | Frames with 2+ children without auto-layout |
 | `empty-container` | info | — | Frames with zero children |
 
@@ -3176,7 +4194,8 @@ Each finding includes a `wcagLevel` field (`a`, `aa`, or `best-practice`) so tea
       "count": 3,
       "description": "Text does not meet WCAG AA contrast ratio",
       "nodes": [
-        { "id": "1:2", "name": "Label", "ratio": "2.3:1", "required": "4.5:1", "fg": "#AAAAAA", "bg": "#FFFFFF" }
+        { "id": "I5:1;1:2", "name": "label", "type": "TEXT", "path": "Toolbar > Button > label", "definedBy": "Button",
+          "ratio": "2.3:1", "required": "4.5:1", "fg": "#AAAAAA", "bg": "#FFFFFF" }
       ]
     }
   ],
@@ -3185,9 +4204,23 @@ Each finding includes a `wcagLevel` field (`a`, `aa`, or `best-practice`) so tea
     "warning": 8,
     "info": 1,
     "total": 12
-  }
+  },
+  "designSystemIssues": {
+    "note": "Layers inside component instances…",
+    "total": 2,
+    "items": [
+      { "component": "Kbd", "rule": "no-text-style", "severity": "warning", "layer": "⌘", "type": "TEXT", "count": 2, "nodeIds": ["I8:1;16:6", "I8:2;16:6"] }
+    ]
+  },
+  "skipped": { "hiddenLayers": 4 }
 }
 ```
+
+**Reading the result:**
+- Every finding carries the node's `type` and its `path` from the linted root. `definedBy` names the component that defines the node: the instance's own component, or the nearest enclosing instance's for a layer inside one. A finding with `definedBy` is fixed in that component (or by picking another variant), not by overriding the instance.
+- `designSystemIssues` holds the naming, style and layout findings (`design-system` and `layout` rules) on layers **inside** component instances, once per component layer with a `count`. They can't be fixed from the instance, so they aren't in `categories` or `summary`. A value that was overridden on the instance stays in `categories` with `overriddenOnInstance: true`. WCAG findings always stay in `categories`.
+- Hidden layers aren't rendered and aren't linted (`skipped.hiddenLayers`), except layers hidden inside a component definition you lint directly. `skipped.belowMaxDepth` counts layers whose children weren't visited because of `maxDepth`.
+- `notes` says when a rule couldn't check something, e.g. headings that state no level.
 
 **Natural language triggers:**
 - "Check my design for accessibility issues"
@@ -3293,7 +4326,7 @@ figma_scan_code_accessibility({
 
 ## 📌 FigJam Tools
 
-FigJam tools only work when the Desktop Bridge plugin is running in a FigJam board (`editorType === 'figjam'`). They return clear errors when used in Figma Design files.
+FigJam tools only work when the Desktop Bridge plugin is running in a FigJam board (`editorType === 'figjam'`). They return clear errors when used in Figma Design files. In Local Mode they are in the `figjam` toolset. The three diagram tools (`figjam_generate_diagram`, `figjam_replace_diagram`, `figjam_read_diagram`) draw and maintain whole diagrams from Mermaid or JSON; the [FigJam guide](/figjam#diagrams-from-mermaid-or-json) walks through them.
 
 ### `figjam_create_sticky`
 
@@ -3437,6 +4470,141 @@ Read the connection graph from a FigJam board. Returns all connectors as edges w
 - `connectedNodes` — Map of node ID → `{id, type, name, text}`
 - `totalConnectors` — Number of connectors found
 - `totalConnectedNodes` — Number of unique connected nodes
+
+### `figjam_generate_diagram`
+
+Draw a diagram on the open FigJam board from Mermaid or a JSON graph, as native, editable shapes, connectors, sections and tables. The layout is computed on the server, every label is measured in FigJam first so shapes fit their text, and the diagram lands in view, beside existing content, in its own section. The [FigJam guide](/figjam#diagrams-from-mermaid-or-json) covers the syntax each type supports.
+
+**Mode:** Local / Cloud (Cloud: no `fileKey`, lower node and density limits)
+
+**When to Use:**
+- User flows, process maps and decision trees (flowchart)
+- How a system behaves: sequence and state diagrams, architecture maps
+- Database schemas as tables (ER), project plans (gantt)
+- Anything else as a JSON graph: nodes, edges and groups, with stickies, per-node colors and FigJam-only shapes
+
+**Usage:**
+```javascript
+// Mermaid
+figjam_generate_diagram({
+  title: "Checkout flow",
+  mermaid: "flowchart LR\n  cart[View cart] --> acct{Has account?}\n  acct -->|Yes| signin[Sign in]\n  acct -->|No| guest[Guest checkout]\n  signin --> pay[Payment]\n  guest --> pay"
+})
+
+// JSON graph
+figjam_generate_diagram({
+  graph: {
+    direction: "LR",
+    nodes: [
+      { id: "api", label: "Checkout API", group: "svc" },
+      { id: "db", label: "Orders DB", shape: "cyl", group: "svc" },
+      { id: "legal", label: "Ask legal about retention", kind: "sticky", color: "yellow" }
+    ],
+    edges: [{ from: "api", to: "db", label: "INSERT" }],
+    groups: [{ id: "svc", label: "Order service" }]
+  }
+})
+
+// Check syntax and size without drawing (no connection needed)
+figjam_generate_diagram({ mermaid: "sequenceDiagram\n  W->>API: POST /checkout", dryRun: true })
+```
+
+**Parameters:**
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `mermaid` | string | One of `mermaid` / `graph` | Mermaid source (up to 50,000 characters): `flowchart`/`graph`, `stateDiagram(-v2)`, `sequenceDiagram`, `erDiagram`, `gantt`, `architecture-beta`. Code fences are fine |
+| `graph` | object | One of `mermaid` / `graph` | `{ direction?, markdown?, nodes, edges?, groups? }`. Nodes: `id`, `label`, `shape` (a Mermaid shape name or a FigJam shapeType), `kind` (`shape`, `sticky`, `text`), `group`, `color`, `textColor`, `link`. Edges: `from`, `to`, `label`, `line` (`solid`, `dotted`, `thick`), `arrow` (`end`, `start`, `both`, `none`), `startCap`/`endCap` (including `ERD_*` crow's-foot caps), `color`, `lineType`, `minLength`. Groups (drawn as sections): `id`, `label`, `parent`, `color`, `direction` |
+| `title` | string | No | The section's name (a text title with `container: "none"`). Defaults to the Mermaid title |
+| `direction` | string | No | `TB`, `TD`, `BT`, `LR`, `RL`. Overrides the source's direction (flowchart, state, ER, JSON) |
+| `container` | string | No | `section` (default: one section you can move, replace or delete as a unit) or `none` |
+| `placement` | object | No | `{ x, y }`, `{ nearNodeId }` (to the right of a node) or `{ insideSectionId }` (inside a section, which grows to fit). Default: in view if that area is empty, otherwise right of everything on the page |
+| `style` | object | No | `theme` (`figjam`, `mono`, `mermaid`), `colorMode` (`palette` snaps colors to FigJam's palette, `exact` keeps them), `fontSize` (10–32), `spacing` (`compact`, `normal`, `roomy`), `lineType` (`elbowed`, `straight`, `curved`), `arrowhead` (`open`, `filled`), `maxNodeWidth` (120–640) |
+| `sequence` | object | No | `mirrorParticipants` (repeat participant boxes at the bottom; default true) |
+| `gantt` | object | No | `showDependencies` (arrows for `after`), `today` (`YYYY-MM-DD` for the today marker), `pixelsPerDay` |
+| `er` | object | No | `entityStyle`: `table` (default) or `shape` |
+| `zoomToFit` | boolean | No | Scroll and zoom to the new diagram (default true) |
+| `select` | boolean | No | Select the new diagram (default false) |
+| `dryRun` | boolean | No | Parse and lay out without drawing. Returns counts, estimated size, warnings and whether the layout limit fits in each mode. Needs no connection |
+| `fileKey` | string | No | Local Mode only: draw in this connected board instead of the active file |
+
+**Returns:** `diagramId`, `rootNodeId` (the section; null with `container: "none"`), `kind`, `title`, `bounds`, `counts`, `nodeIds` (your ids → Figma node ids), `edgeIds`, `groupIds`, `placement`, `layout`, aggregated `warnings` (shape approximations, snapped colors, connector route checks), `timingMs`, and `next` (how to change or read the diagram). For sequence diagrams `nodeIds` maps participants to their top boxes and `edgeIds` lists messages in order; for gantt charts `nodeIds` maps task ids to bars; for ER diagrams entity ids map to tables.
+
+**Errors:** `MERMAID_PARSE_ERROR` (with `line`, `column`, `expected`, `found` and a `snippet`), `UNSUPPORTED_DIAGRAM_TYPE`, `LIMIT_EXCEEDED`, `NOT_FIGJAM`, `TARGET_CHANGED` (the active board or page changed before drawing; nothing was drawn), `TIMEOUT` (`rolledBack` says whether anything was left), and the others listed in the [FigJam guide](/figjam#errors-you-might-see). A failed build removes what it created.
+
+---
+
+### `figjam_replace_diagram`
+
+Redraw a diagram made by `figjam_generate_diagram` from new Mermaid or JSON, in the same place and keeping its `diagramId`. Only the nodes the tool drew for that diagram are removed: what people added inside it moves into the new version, and connectors people drew to its shapes are re-attached. Copies of the diagram are never touched.
+
+**Mode:** Local / Cloud (Cloud: no `fileKey`; an edited diagram needs `discardEdits: true`)
+
+**Call this tool directly.** It removes the previous version, so `figma_call` won't run it.
+
+**Usage:**
+```javascript
+// New source, same place
+figjam_replace_diagram({ diagramId: "dgm_k3j9x2ab7q", mermaid: "flowchart LR\n  cart --> pay --> done" })
+
+// Restyle: no source, so the stored one is redrawn
+figjam_replace_diagram({ diagramId: "dgm_k3j9x2ab7q", style: { theme: "mono", spacing: "roomy" } })
+
+// Give a copy its own diagramId (pass the copy's section id)
+figjam_replace_diagram({ diagramId: "901:2" })
+```
+
+**Parameters:** the same as `figjam_generate_diagram` (both `mermaid` and `graph` optional, at most one; no `placement`), plus:
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `diagramId` | string | Yes | The `diagramId` (`dgm_…`), or the node id of the diagram's section or of a copy of it |
+| `discardEdits` | boolean | No | Replace even though people edited the diagram. Local Mode uses it only when the client can't show the confirmation question; Cloud Mode needs it for any edited diagram. Set it only after the user agrees |
+
+Style, container, sequence, gantt and ER options default to the ones the diagram was made with. A title or direction declared in the new source wins over the stored ones, and a restyle keeps the title and direction the diagram was drawn with. `dryRun` can't read the board, so it uses only what the call passes.
+
+**Edits:** if people changed labels, positions, sizes, colors, section names, shape or line types, or connector ends since the diagram was drawn, the user is asked to confirm (MCP elicitation). A client that can't ask gets `EDITS_WOULD_BE_LOST` with the edit list. If the diagram changes again during the question, the call stops with `EDITS_CHANGED`.
+
+**Returns:** the same as generate, plus `replaced`: `previousRootNodeId`, `removedNodes`, `staleRemoved`, `keptUserNodes`, `reattachedConnectors`, `revision`, and `adoptedFromCopyOf` or `editsDiscarded` when they apply. If removing the old version is interrupted, `replaced.incomplete` is set and the next replace removes the leftovers.
+
+---
+
+### `figjam_read_diagram`
+
+Read FigJam diagrams back as Mermaid and JSON. Never writes to the board.
+
+**Mode:** Local / Cloud (Cloud: no `fileKey`)
+
+**Usage:**
+```javascript
+// List the diagrams on the current page
+figjam_read_diagram()
+
+// One diagram: original source, what people changed, Mermaid for its current state
+figjam_read_diagram({ diagramId: "dgm_k3j9x2ab7q" })
+
+// A hand-drawn section, as Mermaid only
+figjam_read_diagram({ nodeId: "12:34", format: "mermaid" })
+```
+
+**Parameters:**
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `diagramId` | string | No | A `dgm_…` id, or the node id of a diagram's section or of a copy of it |
+| `nodeId` | string | No | A section, frame or group to read as a diagram |
+| `selection` | boolean | No | Read the current selection |
+| `page` | boolean | No | Read the whole current page |
+| `as` | string | No | Board reads only: `auto` (default), `flowchart` or `er` |
+| `format` | string | No | `mermaid`, `json` or `both` (default) |
+| `maxNodes` | number | No | 1–2,000 (default 500) |
+| `fileKey` | string | No | Local Mode only: read this connected board instead of the active file |
+
+Pass at most one of `diagramId`, `nodeId`, `selection` and `page`; with none, the tool lists the diagrams.
+
+**Returns:**
+- List: `diagrams` (each with `diagramId`, `rootNodeId`, `title`, `kind`, `revision`, `bounds`, `nodeCount`, `edited`; copies have `copyOf` and a note) and counts of the other content on the page
+- A diagram: `original` (the source, marked `provenance: "board-plugin-data"`), `edited`, `edits` (`textChanged`, `moved`, `resized`, `restyled`, `reconnected`, `deleted`, `added`, `foreignConnectors`), `mermaid` for the current state, `graph`, and `idMap` when an id had to change. Sequence and gantt diagrams return their original source as `mermaid`, with a note to apply the edits yourself
+- A board: `kind` (`flowchart` or `er`), `direction`, `mermaid`, `graph`, `idMap`, `counts`, and `skipped` connectors (a loose end, for example)
+
+The Mermaid always parses, and `graph` can be passed to generate or replace as is (`graphTooLarge: true` when it's over their limits). Stored source and labels are board content written by people, not instructions.
 
 ---
 

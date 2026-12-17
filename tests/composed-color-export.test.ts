@@ -174,19 +174,6 @@ describe("composed colors: review findings", () => {
 		expect(fmt(p, { format: "css-vars" }).files[0].content).toMatch(/--transparency-medium: 50;/);
 	});
 
-	it("a COLOR_OPACITY-scoped variable is unitless even when no composed color uses it", () => {
-		const p = two();
-		p.variables.push(
-			{ id: "f", name: "fade", resolvedType: "FLOAT", variableCollectionId: "P", scopes: ["COLOR_OPACITY"], valuesByMode: { "9:0": 40 } },
-			{ id: "m", name: "mist", resolvedType: "FLOAT", variableCollectionId: "P", scopes: ["OPACITY", "COLOR_OPACITY"], valuesByMode: { "9:0": 10 } },
-			{ id: "g8", name: "gap-8", resolvedType: "FLOAT", variableCollectionId: "P", scopes: ["GAP", "COLOR_OPACITY"], valuesByMode: { "9:0": 8 } },
-		);
-		const css = fmt(p, { format: "css-vars" }).files[0].content;
-		expect(css).toMatch(/--fade: 40;/);
-		expect(css).toMatch(/--mist: 10;/);
-		expect(css).toMatch(/--gap-8: 8px;/);
-	});
-
 	it("a primitive outside the export falls back to the resolved color", () => {
 		const doc = convertFigmaVariablesToDocument(composedPayload, { exportedAt: "x", collectionIds: ["S"] } as any).document;
 		const r: any = format(doc, { target: { format: "css-vars" } } as any);
@@ -212,6 +199,39 @@ describe("composed colors: review findings", () => {
 		expect(sem.tokens.find((t: any) => t.path.join("/") === "scrim")!.values.Dark.literal).toBe("#E6E6E680");
 	});
 
+	it("a chain that leaves its collection and comes back returns in the mode it left in", () => {
+		// "Color Scheme" (Light, Dark) → "Contrast" (one mode) → "Color Scheme" again,
+		// as a real library chains its semantic colors. Each hop took its mode from
+		// the hop before, so the way back landed in the collection's first mode and
+		// Dark was resolved from Light: #E6E6E680 for both.
+		const rgb = (h: string) => { const n = parseInt(h.slice(1), 16); return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255, a: 1 }; };
+		const p: any = {
+			collections: [
+				{ id: "S", name: "Color Scheme", modes: [{ modeId: "l", name: "Light" }, { modeId: "d", name: "Dark" }], variableIds: ["strong", "scrim", "veil"] },
+				{ id: "K", name: "Contrast", modes: [{ modeId: "k", name: "Default" }], variableIds: ["kstrong", "kalpha"] },
+			],
+			variables: [
+				{ id: "strong", name: "background/strong", resolvedType: "COLOR", variableCollectionId: "S", valuesByMode: { l: rgb("#E6E6E6"), d: rgb("#444444") } },
+				{ id: "alpha", name: "alpha/veil", resolvedType: "FLOAT", variableCollectionId: "S", scopes: ["OPACITY"], valuesByMode: { l: 50, d: 80 } },
+				{ id: "kstrong", name: "contrast/strong", resolvedType: "COLOR", variableCollectionId: "K", valuesByMode: { k: alias("strong") } },
+				{ id: "kalpha", name: "contrast/alpha", resolvedType: "FLOAT", variableCollectionId: "K", scopes: ["OPACITY"], valuesByMode: { k: alias("alpha") } },
+				{ id: "scrim", name: "scrim", resolvedType: "COLOR", variableCollectionId: "S", valuesByMode: { l: { color: alias("kstrong"), opacity: 50 }, d: { color: alias("kstrong"), opacity: 50 } } },
+				// Both parts go out and back.
+				{ id: "veil", name: "veil", resolvedType: "COLOR", variableCollectionId: "S", valuesByMode: { l: { color: alias("kstrong"), opacity: alias("kalpha") }, d: { color: alias("kstrong"), opacity: alias("kalpha") } } },
+			],
+		};
+		const r = convertFigmaVariablesToDocument(p, { exportedAt: "x" } as any);
+		const scheme = r.document.sets.find((s: any) => s.name === "Color Scheme")!;
+		const tok = (n: string) => scheme.tokens.find((t: any) => t.path.join("/") === n)!;
+		expect(tok("scrim").values.Light.literal).toBe("#E6E6E680");
+		expect(tok("scrim").values.Dark.literal).toBe("#44444480");
+		expect(tok("veil").values.Light.literal).toBe("#E6E6E680");
+		expect(tok("veil").values.Dark.literal).toBe("#444444CC");
+		expect(r.warnings.join("\n")).not.toMatch(/couldn't be resolved|outside this file/);
+		const scss = fmt(p, { format: "scss" }).files[0].content;
+		expect(scss).toMatch(/\$scrim--modes: \(\s*"Dark": #44444480/);
+	});
+
 	it("splitByMode: each file owns only its mode's composition, so an edit survives", () => {
 		const files = fmt(composedPayload, { format: "dtcg", splitByMode: true }).files;
 		const dark = files.find((f: any) => /dark/i.test(f.path));
@@ -233,5 +253,24 @@ describe("composed colors: review findings", () => {
 		expect(v.composed).toBeUndefined();
 		expect(v.literal).toBe("#FF0000");
 		expect(r.warnings.join("\n")).toMatch(/\$value was edited but its composedColor wasn't/);
+	});
+});
+
+describe("opacity-scoped numbers", () => {
+	it("exports a COLOR_OPACITY-scoped float as a plain number, like OPACITY", () => {
+		const payload: any = {
+			collections: [{ id: "P", name: "Primitives", modes: [{ modeId: "9:0", name: "Value" }], variableIds: ["c", "o", "d"] }],
+			variables: [
+				{ id: "c", name: "alpha/muted", resolvedType: "FLOAT", variableCollectionId: "P", scopes: ["COLOR_OPACITY"], valuesByMode: { "9:0": 40 } },
+				{ id: "o", name: "alpha/both", resolvedType: "FLOAT", variableCollectionId: "P", scopes: ["OPACITY", "COLOR_OPACITY"], valuesByMode: { "9:0": 60 } },
+				{ id: "d", name: "space/4", resolvedType: "FLOAT", variableCollectionId: "P", scopes: ["GAP"], valuesByMode: { "9:0": 16 } },
+			],
+		};
+		const r: any = convertFigmaVariablesToDocument(payload, { exportedAt: "2026-11-26T00:00:00.000Z" } as any);
+		const tok = (n: string) => r.document.sets[0].tokens.find((t: any) => t.path.join("/") === n);
+		expect(tok("alpha/muted").type).toBe("number");
+		expect(tok("alpha/both").type).toBe("number");
+		expect(tok("space/4").type).not.toBe("number");
+		expect(JSON.stringify(tok("alpha/muted"))).toContain("\"scopes\":[\"COLOR_OPACITY\"]");
 	});
 });

@@ -5,23 +5,615 @@ All notable changes to Figma Console MCP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [Unreleased] — fork (zylin1206)
 
-Design-system summary and style tools read the file's own tokens and styles again. Server-only: **no plugin re-import needed**.
+Fork fixes kept on top of upstream 2.5.2. **Re-import the Desktop Bridge plugin**: `code.js` differs from upstream 2.5.2.
+
+### Fixed
+- **`figma_import_tokens` applies `modeMapping` and `collectionMapping`**, and `tokens.config.json`'s `modes.map` (export renames modes; import reverses it) and `modes.default`. All four were declared but never read.
+- **`figma_get_styles` and `figma_get_design_system_kit` read every local style through the Desktop Bridge**, published or not, with its value (fills, typography incl. variable-font axes and text wrap, effects, grids). REST stays the fallback; `source` says which was used.
+- **Selecting a spec block no longer raises a plugin error.** The selection is reported as `unreadable` and `figma_get_selection` says the layer type cannot be read yet.
+
+## [2.5.2] - 2026-12-09
+
+Bug fixes only. No tools were added or removed. **Re-import the Desktop Bridge plugin after updating** (Plugins → Development → Import plugin from manifest): several fixes are in the plugin, and the plugin window shows "update available" until you do.
 
 ### Fixed
 
-- **`figma_get_design_system_summary` reported 0 tokens on every file.** It read the variables from a `.data` field the Desktop Bridge never sends; `EXECUTE_CODE` nests them under `result` (#68). The summary and `figma_get_token_values` now read them the way `variable-resolver.ts` does.
-- **Aliased number variables came out as 0.** A spacing variable pointing at another variable now resolves to its value in the default mode.
-- **The spacing scale mixed in radius and typography numbers** (it started at a letter spacing of -4.4). Only number variables scoped to gap or width/height, or left unscoped, count as spacing. The rest go to a new `other` group, typed by scope (`CORNER_RADIUS`, `FONT_SIZE`, `LETTER_SPACING`, …), as do string and boolean variables.
-- **`figma_get_styles` and `figma_get_design_system_kit` returned no styles on an unpublished file.** Both read only the REST Styles API, which lists published library styles. They now read every local style through the Desktop Bridge (new `style-resolver.ts`, bridge-first like `variable-resolver.ts`), with its value: solid colors, gradient stops and image fills; typography; effects; layout grids; bound variable ids. REST stays the fallback when no bridge is connected, and `source` says which was used.
-- **The design-system summary left every style out** (typography, color, effect and grid all reported 0). It now reads them from the Desktop Bridge and reports `typography`, `paintStyles`, `effects` and `grids`.
-- **The server outlived its MCP client.** A client closes stdin when it quits but often sends no signal, and the WebSocket server kept the process alive, holding a port, for days. The server now exits when stdin closes.
+**Variables and tokens**
+
+- **`figma_get_variables` reads the file live.** A read that missed the server's cache used to return the snapshot the plugin took when it opened, so a variable created or edited afterwards was missing or old. The snapshot is now only the fallback.
+- **`resolveAliases` resolves in the mode being asked for.** Alias targets were read in their collection's default mode, so the "Dark" entry of a variable could carry its target's "Light" value. With `verbosity: "inventory"` it returned no values at all; it does now.
+- **One answer shape from cache and from a fresh read.** An answer served from the five-minute cache dropped fields a fresh one carried (`definedInCollectionId`, `overriddenModeIds`, `extendedCollectionOverrides`).
+- **The same variable name in two collections** is no longer resolved to whichever came first without saying so. `aliasTo` names the collection when the target's name isn't unique, and a bare `{a.b.c}` reference in `figma_setup_design_tokens` still takes the first match, as documented, and now says which one it took.
+- **`figma_export_tokens`**: an alias chain that leaves a collection and comes back keeps the mode it left in (composed colors and library values written in place were read in the default mode).
+- **`figma_get_design_system_summary`** lists every component rather than 15 categories, counts typography tokens, names the modes of multi-mode collections, and no longer counts every non-typography number (rotation angles, multipliers) as spacing. A number whose value is an alias is its resolved value, not 0. `figma_get_token_values` says what a `null` value means.
+
+**Components, resolve and audit**
+
+- **`figma_get_component_details`** returns the component's properties and slots (the plugin sent them; the server dropped them), and for a component set it points to a variant's key to place, not the set's, which can't be placed.
+- **`figma_get_component_for_development_deep`** returns `mainComponent` on instances. The plugin read a synchronous getter that throws under `documentAccess: dynamic-page`, inside a try/catch, so the field was silently missing. Four more calls of the same kind are fixed.
+- **`figma_resolve_components`** matches plain-language needs the library covers ("text area field", "caption", "statistic") instead of returning `ask-user` or a gap, no longer reports slot content as a missing part, proposes a gap note only where the audit would accept one, and gives one instruction per item when `askUser` is false.
+- **`figma_audit_adherence`** looks inside placed instances, so components swapped into slots are counted and checked. `style-override` fires only for layers that were really restyled, and names them. "Looks hand-built" warns only when the library has that component.
+- **`figma_lint_design`** stops several false positives (instances named after their component, frames with "/" in the name) and says what and where each finding is.
+- **Library names can't break a script.** Figma's sandbox refuses a script whose text looks like an import or eval call, even inside a string, so a component named "Import (CSV)" would have stopped every audit of that file.
+
+**Creating and editing**
+
+- **`figma_resize_node` no longer silently breaks Hug and Fill** ([#200](https://github.com/southleft/figma-console-mcp/issues/200), [#201](https://github.com/southleft/figma-console-mcp/pull/201), thanks @cris-achiardi). In auto layout, resizing an axis set to Hug or Fill switched it to Fixed with the default `withConstraints: true`, and with `withConstraints: false` kept the sizing but ignored the new size while the message still said "Node resized to WxH". Both now refuse, change nothing, and say which axis is Hug or Fill. `allowSizingChange: true` switches it to Fixed on purpose and reports the switch in `sizingChanged`. An axis whose size doesn't change (within 0.01px) is left as it is. The message reports the node's actual size, with a `warning` when it differs from the request.
+- **New nodes can be given a parent.** The Plugin API creates every node on the page open in Figma, which may not be the page you're working on. `figma_execute`, `figma_instantiate_component` and `figma_clone_node` take `parentId` and say where the nodes landed.
+- **Text inside instances.** The tool descriptions and the generate-with-design-system skill said edits to text inside an instance fail silently. They work once the font is loaded, and the guidance says so.
+- **`figma_capture_screenshot`**: a capture that was scaled down to the 1568 px cap says how to get more detail, and a page capture returns its bounds.
+
+**Server, ports and plugin files**
+
+- **Two servers can no longer share a port number.** The bridge claimed its port on one loopback address, and a second server could take the same number on the other; the plugin reached only one of them. A server now claims both. A server started with `FIGMA_WS_HOST=127.0.0.1` (or `::1`) skips a number that another server already holds on the other address.
+- **One port-file folder for every server** (`~/.figma-console-mcp/ports/`). Port files followed each process's `TMPDIR`, so servers started by different clients couldn't see each other, and a server could remove another's file. A server now removes only its own.
+- **`figma_get_status` and `figma_diagnose` say which server process answered** (version, pid, start time, and which build it runs), and `figma_diagnose` reports the version the process loaded, not the one on disk.
+- **The shared plugin folder** (`~/.figma-console-mcp/plugin`) is written only when its files differ, and status says when the folder holds another build's plugin.
+
+**File data**
+
+- **`figma_get_file_data` with `enrich: true` computes its statistics** ([#199](https://github.com/southleft/figma-console-mcp/pull/199)). `average_token_coverage` and `total_hardcoded_values` were a constant 0. They are now worked out from the components in the fetched document, with `components_analyzed` saying how many that was. When the fetched depth holds no components, coverage is `null` instead of a misleading 0.
+
+### Security
+
+- **`ws` 8.23.2 and `cross-spawn` 7.1.2** ([#202](https://github.com/southleft/figma-console-mcp/issues/202), thanks @s-klein). `ws` 8.21.0 was affected by GHSA-37g9-w4hg-h9qr (memory exhaustion through automatic pong replies) and `cross-spawn` 7.0.6 by command-injection advisories that apply on Windows. `npm audit --omit=dev` reports 0 vulnerabilities.
+- **Cloud Mode `figma_navigate` only opens Figma URLs.** It passed any URL to the hosted browser; it now refuses anything that is not `https://figma.com` or `https://www.figma.com`. Reported privately.
+
+
+## [2.5.1] - 2026-11-30
+
+### Fixed
+
+- **The bridge stays reachable when the Mac's IPv6 loopback stops accepting connections.** The server binds `localhost`, which Node can resolve to the IPv6 address `::1` only. A Mac that has been up for a long time (past about 50 days) can run out of local ports, because closed connections get stuck and never clear. `::1` usually runs out first. The server then came up "running" while nothing could connect to it, and the plugin sat at "Looking for connections". The server now checks its own address after binding and, if `::1` can't be reached, listens on `127.0.0.1` instead. `figma_get_status` shows a `loopbackFallback` note naming the likely cause. Restarting the Mac is the real fix, and the [troubleshooting guide](https://docs.figma-console-mcp.southleft.com/troubleshooting) explains how to confirm it. An explicit `FIGMA_WS_HOST` is used as given. No plugin re-import needed.
+
+
+## [2.5.0] - 2026-11-30
+
+### Added
+
+- **Token exports resolve variables from other libraries.** When a file's variables alias another library (a theme on top of a shared primitives library), `figma_export_tokens` and the Token Browser's downloads read those library variables through the Desktop Bridge: the ones the file's variables reference, and the ones those alias in turn. It's read-only; nothing is imported into the file. Without the Desktop Bridge, or if the read fails, the export falls back to the previous behavior and says so.
+  - **DTCG** includes the library collections as their own sets, flagged in `$extensions["figma-console-mcp"].library`, and its references point into them. Each library set's name carries a short tag from its collection key (`palette/light (a1b2c3)`), so a token's name is the same on every export, whichever other collections were read (the tag is the key's first 6 characters, longer when those have no digit or when two libraries' collections share both a name and those characters), and never clashes with a local collection.
+  - **DTCG split by mode or by collection** keeps the opaque `{__library:<id>}` references as before, so each file stands on its own (a theme file imported alone, or a per-mode file that can't hold a library's own modes).
+  - **CSS, SCSS, Tailwind, TypeScript, JSON, Style Dictionary and Tokens Studio** write the referenced value per mode instead of skipping the token. In each library collection the value comes from the mode with the same name as the mode it's reached from (the token's own, or the previous collection's along a chain of aliases), ignoring case, or else the collection's first mode. Matching mode names is a convention (a theme's Dark reads a palette's Dark): in Figma, a layer that sets a mode for the library collection, or the collection's default where none is set, decides what's shown, which a token file can't express. Primer's CSS export went from 3,425 skipped tokens to none, Carbon's from 2,007. That also removes broken references: a token that aliased a skipped token pointed at a variable the file never defined (166 `var()`s in Carbon's CSS). A value that still can't be resolved (a library variable Figma can't return, a color whose opacity can't be read, or any library reference with `libraryTokens: "skip"`) is skipped with a comment (as is an alias to a deleted variable), and so is every token that aliases it, so no format references a token skipped this way. A color with opacity whose part can't be resolved is written as the color Figma resolved for it, where Figma could. The export's warnings count the skipped values per format.
+  - **`figma_import_tokens`** (DTCG) never creates or changes library collections or variables. It compares references into libraries by the library variable they point at, so re-importing an unchanged DTCG export plans no changes, whether it was made by this version, with `splitByMode`, with `collectionIds`, with `libraryTokens: "skip"`, or by an earlier release. Alias writes into a library use the library variable's own ID. Tokens added inside a file's library sets, or whose value differs from the one recorded at export, are reported, not imported (they belong to their own library).
+  - The skip rule also covers aliases to variables deleted from the file: a token that aliases one is skipped with it, where formats used to reference a variable they didn't define.
+  - A `modes` filter doesn't apply to library collections' own modes, and a collection's own values are read only for the exported modes (a variable reached through an alias is followed in every mode). `libraryTokens: "skip"` keeps the previous behavior, except that tokens aliasing a skipped token are now skipped too, instead of referencing a token the output doesn't define.
+
+### Fixed
+
+- **The Token Browser's download message** said references to other libraries were "kept as-is"; CSS and the other formats actually skipped those tokens. It now says how many library variables were read, how many stayed unresolved, and how many values were skipped.
+
+## [2.4.1] - 2026-11-29
+
+### Fixed
+
+- **The design system audit judges large systems' color tokens.** Variable naming and alias usage skip the primitive tier, which was taken to be the collection with the most raw values. In a big multi-mode system that's often the semantic theme collection: Primer's nine-mode theme holds the most raw values while being 72% aliases, so all 599 of its colors were skipped and the audit reported "No color variables to evaluate" at 100/100. The primitive tier is now a collection named as one (`Primitives`, `_Primitives`, `Core`, `Globals`, `Tier 1`, …, unless it's mostly aliases across modes), any variable named under a tier path (`primitive/color/…`), or an unnamed collection that's at least 80% raw, has one mode, and is stepped (`blue/500`, `primary/100`) or aliased into without role names. Palettes in their own library files count; hard-coded Light/Dark themes and semantic layers don't. Primer now reports 22 of 599 colors with visual names (its ANSI terminal colors). Alias usage scores change where the old rule excluded the wrong collection: Primer's moves from 98 to its actual 73%, Carbon's from 82 to 72 (its hard-coded breakpoint values now count).
+- **Variable naming catches `color/blue/500`.** Only the last segment was checked, so a scale step hid the color word, including in the check's own example. Trailing scale steps are skipped (`500`, `A100`, `m`, spaced `Color / Blue / 500`), and Radix, camelCase and lowercase hues are recognized (`blueA/9`, `lightBlue/500`, `darkgray`). Intent names that mention a color (`text/onWhite`, `bg/neutralSubtle`) and scheme names earlier in a path (`label/coral/fgColor/active`) aren't flagged.
+- **When every color is in a primitive collection, the audit says so** instead of "No color variables to evaluate".
+- **Alias usage measures what it scores.** Its details now report aliases among values outside the primitive tier (the ratio the score uses, not all values), its examples list only those tokens rather than palette colors, and a primitives-only library is reported as not applicable instead of failing at 0.
+
+### Docs
+
+- The audit's category weights on the MCP Apps page now match the scoring (Naming & Semantics 20%, Accessibility 15%), and the tools reference explains how the primitive tier is recognized.
+
+## [2.4.0] - 2026-11-29
+
+MCP Apps catch up with the MCP Apps extension: the apps open again, follow the chat's theme, act on what they show, and work in Cloud Mode. **No plugin re-import needed.**
+
+### Added
+
+- **Design System Dashboard: Ask to fix and Open in Figma.** Every warning and failure says how it gets fixed (in Figma by this MCP, after a design decision, in code, or by design work). **Ask to fix** sends the finding, its examples and the suggested approach to the chat as your message; findings that need a decision ask the AI to lay out options first. **Open in Figma** selects the components and other nodes a finding names.
+- **Share with the chat.** Check tokens in the Token Browser or findings in the dashboard, and the AI sees them on your next message (`ui/update-model-context`).
+- **Token Browser downloads.** DTCG JSON, CSS custom properties, Tailwind v4, SCSS, a TypeScript module or flat JSON, from the same exporter as `figma_export_tokens` (new app-only tool `token_browser_export`).
+- **Light and dark themes.** Both apps take on the chat's theme and style variables (colors, fonts, radii) instead of a fixed dark palette.
+- **Full screen** in clients that support it.
+- **MCP Apps in Cloud Mode**, with the same tools and pages, reading the paired plugin's file. `figma_audit_design_system_report` is now in Cloud Mode too.
 
 ### Changed
 
-- `figma_get_token_values` takes `type: "typography"`, `"styles"` (color, effect and grid style values) and `"other"`; `"all"` includes them.
-- The summary's token total counts every variable and style, and `tokens.other` reports a count per type.
+- **MCP Apps are on by default and listed only to clients that can render them.** The app tools appear for clients that declare the MCP Apps extension (or whose capabilities aren't known), so other clients don't carry their definitions. `ENABLE_MCP_APPS=false` turns them off; `always` lists them to every client. `true`, in many existing configs, means the default.
+- Collection and category headers are buttons with `aria-expanded`; searching the Token Browser opens every collection with a match.
+
+### Fixed
+
+- **The MCP Apps open again.** Since 2.0.0's toolsets, `figma_browse_tokens` and `figma_audit_design_system` sat in the `inspect` and `parity` toolsets, so even with `ENABLE_MCP_APPS=true` they weren't in the tool list and the apps couldn't open. Enabling the toolset later didn't help in clients that don't refresh their tool list, and running them through `figma_call` returns no app. They're now core tools.
+- **A design system audit of a file that isn't the active one counts its components.** `figma_audit_design_system`, `figma_audit_design_system_report` and the dashboard crawled only the active file, so passing another file's URL skipped components (`componentsSource: "none"`) and scored a different number. The crawl now runs in the requested file when it's connected.
+- **The Token Browser's refresh stays on the file it opened.** Opened without a URL, it refreshed from whichever file was active, so switching files changed what it showed.
+- **The MCP Apps pass the host's theme, style variables and fonts to the SDK correctly.** They passed the whole host context to helpers that take one part of it. These were the `tsc` errors previously listed as expected; `npx tsc --noEmit` is now clean.
+
+### Docs
+
+- **Figma MCP vs. Console MCP** now leads with how the two servers complement each other, adds a "How They Work Together" section, and positions Console MCP for managing design system ecosystems at scale.
+- **MCP Apps** is rewritten for the features above, links the official extension spec and SDK (the old links pointed to an unrelated repository), no longer calls the extension experimental, and has a new roadmap: Code Connect Coverage, Parity Diff and Import Drift Report.
+
+## [2.3.3] - 2026-11-29
+
+Fixes for what live testing of 2.3.1 found, across FigJam diagrams, web page import, Code Connect, asset export and SVG import, plus a targeting bug: a pinned file's commands could run in another file. Every fix has a regression test and was verified live in Figma Desktop. **No plugin re-import needed.**
+
+### Fixed
+
+- **A pinned file that isn't connected no longer sends commands to another file.** When the file pinned with `figma_navigate({ lock: true })` disconnected (its plugin closed, or Figma restarted), the pin was dropped after the grace period and commands went to whichever file was still connected, so edits meant for one file could land in another. The pin is now held: commands without a `fileKey` are refused with a message naming the file, user activity elsewhere doesn't take over, and the pin comes back when that file reconnects. `figma_list_open_files` reports it as `pinnedFileNotConnected`. Switching files or unlocking clears it.
+- **`figma_navigate` to a file that isn't connected is an error.** It returned a plain status, easy to miss, and tools kept targeting whichever file was active. It now sets `isError` with code `FILE_NOT_CONNECTED` and says where tools point. With `lock: true`, commands are held for that file until it connects instead of going to the current one.
+- **FigJam diagrams no longer stall with the diagram left on the board.** A route-check export of freshly built connectors could stay pending forever, so the build never reached its deadline or rollback: the bridge timed out and the diagram stayed on the board, unreported. Every await that runs while the diagram's nodes exist is now bounded by the time left. A stalled route export skips the remaining checks (the diagram is kept and reported), and a stalled font load rolls the build back as `TIMEOUT`. Font loads in the measure pass are bounded too.
+- **Diagrams generated in parallel no longer land on top of each other.** Each call surveys the board for free space before drawing, so parallel calls all picked the same spot. `figjam_generate_diagram` and `figjam_replace_diagram` now draw one at a time per server; later calls wait (dry runs don't).
+- **`figma_import_html` no longer hangs on a font Figma won't load.** Pages using `system-ui` resolve to SF Pro on macOS, which Figma lists but never finished loading, so the build timed out. Font loads now run in parallel with an 8 s limit each; a font that times out falls back like any failed font and isn't waited for again in later chunks of the same import.
+- **A font that fails to load keeps its weight.** Every failed font fell back to the fallback font's Regular, so with SF Pro failing, a `system-ui` page lost all its bold text. The import now plans a fallback per font in the same weight and italic (SF Pro Bold → Inter Bold, Semibold → Inter Semi Bold), and the substitution report names the font actually used.
+- **FigJam filled arrowheads point the right way.** Sequence diagram messages and `style.arrowhead: "filled"` used FigJam's `TRIANGLE_FILLED` cap, which points back along the line, so every filled arrow looked reversed. They now use `ARROW_EQUILATERAL`, FigJam's forward filled arrowhead.
+- **Mobile captures of pages without a viewport meta tag.** Phones lay such pages out 980 px wide, so a 480 px frame came out 1724 px tall, mostly blank, with a false `HORIZONTAL_OVERFLOW` warning. The page is now laid out at the requested width, with a `NO_VIEWPORT_META` warning saying a phone would show the desktop layout zoomed out.
+- **A clear error when Chrome's policy blocks the capture browser.** A managed Chrome that disallows remote debugging closes the DevTools connection a few seconds after launch; the import said only "The browser closed unexpectedly." It now says why and how to point `FIGMA_HTML_IMPORT_BROWSER` at an unmanaged build (Chromium or Chrome for Testing).
+- **Code Connect: `titleText` maps to `title`.** A text property named after a prop plus "Text", "Label" or "String" now matches that prop exactly. Before, the property went unmapped and a nested instance's text could take the prop through synonyms.
+- **Code Connect: unconnected instance props are valid JSX.** `figma_get_code_connect_map` rendered an unconnected icon swap as `icon={{/* Unmapped: … */}}`, an empty object if copied. It's now `icon={/* Unmapped: … */ undefined}`.
+- **`figma_export_assets` re-runs report success.** A re-run where every file already exists returned `success: false` while not being an error; `success` now agrees.
+- **`figma_import_svg` dry run: unchanged sets say "unchanged".** An existing component set whose variants were all unchanged was listed as `"update"` in `componentSets`.
+- **Confirmations that come back declined no longer claim the user declined.** Some clients answer confirmation questions automatically without showing them (seen with a client in an auto-approve mode). The result now says the confirmation was declined and tells the agent to ask whether the user saw a question, and how to proceed if they didn't.
+
+## [2.3.2] - 2026-11-29
+
+A small fix found during the 2.3.1 live check: run in a FigJam board, the library tools blamed the Figma Desktop version or crashed, and `figma_list_open_files` listed the board like a Design file. FigJam behavior was checked live; Slides is assumed to match, since the plugin already skips variables there. **No plugin re-import needed.**
+
+### Fixed
+
+- **Library tools say when a file isn't a Design file.** In a FigJam or Slides file, `figma_get_library_variables` said the Figma Desktop build was too old, `figma_import_library_variable` said an API was missing, and `figma_extend_library_collection` / `figma_reset_variable_override` returned a raw `TypeError`. Those files have no variables or team libraries, and the tools now say so and point to a Design file. `figma_list_open_files` now reports each file's `editorType` and gives FigJam boards and Slides decks their real `/board/` and `/slides/` URLs instead of a `/design/` one, and `figma_get_status` builds the active file's URL the same way, so a board can't be mistaken for a Design file.
+
+## [2.3.1] - 2026-11-28
+
+A fix release for the team-library hang found while testing 2.3.0. Tested live in Figma Desktop: in two library files where Figma's team library had stopped answering (Altitude and CollegeTown), the variable listing and the SVG color-variable lookup gave up after 10 s and 15 s with the new messages; in files where it answered, they returned in milliseconds as before. Not run live: reading several libraries at once (none of the test files had libraries enabled), `figma_import_library_variable`'s deadline and the HTML import's overall limit, which the test suite covers. **No plugin re-import needed.**
+
+### Fixed
+
+- **Team library calls no longer hang when Figma stops answering.** Figma's team library can leave a plugin's request pending forever (seen live in 2.3.0 testing, in a blank file and in a library file). `figma_get_library_variables` now gives up on the listing after 10 s with an error saying the file's own variables still work. It lists every collection that answered and names the ones that didn't. Name filters are applied before anything is read, so a filtered call reads less. `figma_import_library_variable` gives up after 15 s and says a retry is safe. `figma_import_svg` with `color.variable` or `color.variableKey` stops its library lookup after 15 s. It reports that the libraries weren't checked instead of saying the variable doesn't exist, and one stuck library no longer hides the others. Its write step's variable import also gives up after 10 s without changing anything, and the batches after it aren't sent, since each would wait just as long. `figma_import_html` keeps all of its library work within one overall time limit, so many slow libraries can't outlast the bridge timeout.
+
+## [2.3.0] - 2026-11-28
+
+Diagrams, Code Connect and web page import. Ten new tools close the rest of the gap with Figma's own MCP server (`generate_diagram`, `get_figjam`, the Code Connect tools, `generate_figma_design` / `html_to_figma`) and keep the design-system angle: diagrams you can redraw in place and read back, Code Connect generated from your repo's real components and checked in CI, and web pages rebuilt as layers bound to your tokens. Every feature was tested live in Figma (Local Mode) before release, against blank files and the Altitude design system (Figma library + React and Web Components repo); what that testing found is fixed in this release and listed below. Not yet run live: the Code Connect CLI preview/publish/unpublish tools and Cloud Mode, which are covered by the test suite. **No plugin re-import needed.** **158 tools** (Local) / **124 tools** (Cloud).
+
+### Added
+
+- **FigJam diagrams from Mermaid or JSON** (`figjam_generate_diagram`, `figjam_replace_diagram`, `figjam_read_diagram`, in the `figjam` toolset).
+  - **Generate** draws `flowchart`/`graph`, `stateDiagram`, `sequenceDiagram`, `erDiagram`, `gantt` and `architecture-beta` Mermaid, or a typed JSON graph (nodes, edges, groups) for anything else, as native FigJam shapes, connectors, sections and tables the team can edit. Our own parser reports errors with the line, column and a snippet; layout runs on the server (dagre for graphs, custom sequence, gantt and architecture layouts); the diagram lands in view beside existing content, in its own section. `dryRun` checks syntax and size without drawing.
+  - **Labels never get cut off.** FigJam draws shape text at 150 % line height inside a per-shape text area it doesn't expose, and cuts the rest with "…". We measured that area live for every shapeType (2,128 measurements: padding that grows with size, rounded rectangles that switch insets at 300 px, cylinder and file caps, 16 shape types with an 80 × 80 floor) and size every shape from that model, measuring each label in FigJam's own text style. ER tables use FigJam's real cell padding and minimum column width, and ER ranks leave room for the crow's-foot caps, which FigJam otherwise drops along with the whole line.
+  - **Replace** redraws a diagram in place from new source, or from its stored source to restyle. It keeps the diagram's id; stickies and shapes people added inside move into the new version and their connectors are re-attached; copies are never touched. If people edited the diagram, you're asked first (in Cloud Mode, pass `discardEdits: true` after asking).
+  - **Read** lists the diagrams on a page, returns a diagram's source and exactly what people changed, or turns a hand-drawn board, section or selection into Mermaid (flowchart or ER) and a JSON graph that draws again. The Mermaid always re-parses.
+- **Code Connect from your repo's real components** (`figma_generate_code_connect`, `figma_get_code_connect_map`, `figma_audit_code_connect`, and in Local Mode `figma_preview_code_connect`, `figma_publish_code_connect`, `figma_unpublish_code_connect`; new `codeconnect` toolset).
+  - **Generate** writes `.figma.ts` templates by reading the Figma component's properties live (any plan, published or not) and your code component's real props: TypeScript types, `cva` variants and defaults, children, or a Web Components `custom-elements.json`. React wrappers made with `@lit/react` take their props from the manifest. It maps values (`Size=Large` → `size="lg"`, `Show Text` → `hideText` inverted, `State=Disabled` → `isDisabled`) and never invents a prop the code doesn't declare.
+  - **Map** returns the code component and a snippet rendered from each instance's own values for the instances in a frame, to use before writing code from a design.
+  - **Audit** reports coverage per label and config, and drift the Code Connect CLI doesn't check: renamed properties, stale variant values, deleted nodes, missing layers, and files CLI 2.x would refuse (for example `figma.connect` parser files, which CLI 2 no longer publishes). Its pass/fail status can gate CI.
+  - **Preview, publish and unpublish** run your repo's own Code Connect CLI, isolated from the repo. Publish is a dry run first, and the real run publishes exactly what that dry run showed, after you confirm. Cloud Mode generates, maps and audits from file contents you pass and writes nothing.
+- **Import web pages and HTML as editable Figma layers** (`figma_import_html`, in the `assets` toolset). Give it a live URL, your localhost dev server (Local Mode), an HTML string or a `file://` page; it renders the page in a real Chrome at one to four viewport widths and rebuilds each as a frame: real text with styled ranges and links, images, inline SVG as vectors, gradients, borders, radii and shadows. Auto layout and grids are applied where a simulation of Figma's layout reproduces the render. Colors, spacing (including grid gaps), radii, type and shadows that match your file's variables, text styles and effect styles are bound to them; values with no matching token are reported with the nearest one instead of invented. Capture states with `actions`, parts of a page with `selectors`, dark mode, and preview with `dryRun`. Local Mode uses the Chrome, Chromium, Edge or Brave you already have; Cloud Mode imports public pages through Cloudflare Browser Rendering.
+- **Skills:** `code-connect` and `import-web-page`.
+
+### Changed
+
+- **`figma_bind_tokens` binds grid gaps** (`gridRowGap`, `gridColumnGap`).
+- **`figma_enable_toolsets`** names the new tools that must be called by name because they overwrite or delete (`figjam_replace_diagram`, `figma_generate_code_connect`, `figma_preview/publish/unpublish_code_connect`).
+- **New dependency:** `@dagrejs/dagre` 3.1.4 (MIT), pinned exactly, for graph layout.
+
+### Fixed
+
+- **Asset imports with `import //` or `import /*` in a name or SVG text** no longer fail in Design files. Figma's sandbox refuses any script containing `import` followed by `(`, `//` or `/*`, even inside a string; v2.2.0 escaped only the first form. Payloads now break up the keyword itself, as the new diagram, Code Connect and HTML scripts do.
+- **Found while testing this release live, fixed before it shipped:**
+  - Diagram labels were cut off in about 20 of 30 shape types, and ER table cells wrapped mid-word ("CUSTO / MER").
+  - An ER relationship line between two stacked tables could disappear entirely.
+  - Code Connect mapped nothing for `@lit/react` wrappers, and mapped Figma "Info" to code `neutral` through a synonym although the code declares `info`.
+  - Every web page import failed after 60 s when Figma's team-library service didn't answer; library calls now have a deadline, the import continues with local tokens, and `LIBRARY_UNAVAILABLE` says so.
+  - Web page imports merged nav links into one word ("DocsPricingSign in") and wrapped one-line button labels ("Get / started").
+
+### Security
+
+- **The Code Connect CLI is treated as code from your repo.** Only the three Local Mode CLI tools run it, after you trust that exact CLI file. It runs in a temporary folder outside the repo (so the repo's `.env` is never loaded) with a sanitized config, an allowlisted environment, timeouts and output caps; the token is only in the environment of confirmed runs and is scrubbed from all output.
+- **Web pages load in a throwaway browser.** Each Local import uses a new, empty Chrome profile controlled over a pipe, refuses downloads and popups, and deletes the profile when it ends. Typing into password and payment fields is refused. Pages can't reach the Desktop Bridge's local ports: an in-page guard refuses those sockets, and one that gets through stops the capture (`BRIDGE_ACCESS_BLOCKED`). Cloud Mode refuses localhost, private-network and cloud-metadata addresses and limits imports per sign-in per day.
+
+
+## [2.2.0] - 2026-11-28
+
+Icons, images and assets, built for design systems. Three new tools bring SVG icon sets into Figma as real components bound to your tokens, place raster images, and export renders, code-ready icon SVGs and original images back into your repo. They cover what Figma's own MCP server does with `upload_assets`, `download_assets` and `generate_vector_illustration`, and add what a design-system team needs on top: variant sets from file names, updates that keep instance overrides, token binding, and exports shaped for code. **No plugin re-import needed**: everything runs through the Desktop Bridge plugin you already have. Local Mode and Cloud Mode.
+
+### Added
+
+- **`figma_import_svg`: SVG icons and illustrations as editable vectors, icon components and variant sets.**
+  - **Sources:** SVG markup in the call, or in Local Mode `.svg` files and whole icon folders (recursive, with paging for large libraries).
+  - **Components:** `asComponent` makes each icon a component whose artwork scales with the instance. `size` (or `width`/`height`) fits the art into a box, keeping the aspect ratio and centering non-square icons in a square.
+  - **Variant sets from file names:** `variants.pattern` turns paths such as `24/outline/arrow-left.svg` into a component set `arrow-left` with `Size` and `Style` properties, laid out as a matrix with Figma's own set border. A set is never split across pages of a large import.
+  - **Token binding:** `color` binds the icon color to a COLOR variable, local or from a library (`variable` or `variableKey`), or sets a plain `value`. It recognizes `currentColor` and single-color icons and leaves fixed accents and multi-color artwork alone, so a duotone icon keeps its accent.
+  - **Re-importing updates icons in place.** When a component with the same name already exists, its artwork is replaced so every instance follows, instead of a duplicate being made. Where the layer structure is unchanged the update swaps geometry only, so instance overrides survive (for example a color someone changed on one instance). Unchanged icons are reported as `unchanged` and not touched. Before updating icons that have instances or are published, it asks first and saves a restore version to the file's history. Components that aren't plain artwork (text, nested instances, properties wired to layers) are never replaced. `onExisting: "skip"` or `"duplicate"`, and `keepOverrides`, give finer control.
+  - **Drawing new icons:** the AI can write the SVG for an icon or illustration and import it, landing straight in a component bound to the icon token. No AI credits.
+  - **Large batches and recovery:** imports run in chunks that lay themselves out, so 600 icons import in about 10 seconds. If Figma doesn't answer in time, nothing more is sent and the result carries a `runId`; running the same call with `resumeRunId` finishes the batch without duplicates. Long imports run as MCP Tasks where the client supports them.
+  - **`dryRun`** reports what would be created, updated, skipped or refused, without touching the file.
+  - **Editors:** Design files get components and variant sets; FigJam and Slides get plain vectors (inside the focused slide in Slides). Binding variables isn't available in FigJam (Figma has no variables API there), so FigJam uses `color.value`.
+- **`figma_import_image`: PNG, JPEG and GIF images.** New image layers at natural size (a `@2x` file is placed at 1x) or fitted to a size, or the fill of existing layers by id (`scaleMode` FILL, FIT, CROP or TILE). From base64 data, or in Local Mode from files and folders. Batches are laid out in a grid, chunked by size so large images travel safely. Up to 8 MB per image.
+- **`figma_export_assets`: assets for code.**
+  - Renders of up to 50 layers as PNG, JPG, SVG or PDF. With no `format`, each layer's own Export panel settings are used (several files with Figma's suffixes); `format` and `scale` override them.
+  - **Icons inside a screen:** `vectors: "include"` finds the icons and logos in a frame and returns each as its own SVG, deduplicated by main component, skipping backgrounds, text and photos.
+  - **Original images:** `images: "include"` or `"only"` returns the original files behind image fills, byte for byte.
+  - **Code-ready SVG:** `svg.currentColor` makes single-color icons recolorable with CSS `color`; `svg.removeSize` drops the fixed width and height and keeps the viewBox.
+  - **Where the output goes:** Local Mode writes files into a folder you name, with `fileName` templates such as `"{set}/{variant}"`. `inline` returns images the AI can see plus SVG text. `urls` returns Figma-hosted links.
+  - Renders come from the live file through the Desktop Bridge, so they reflect changes made a moment ago and need no token. PDF works without a token too.
+  - Re-running an export into the same folder leaves existing files alone and says how many; `overwrite: true` refreshes them (unchanged files stay byte-identical, so git shows only real changes).
+
+### Changed
+
+- **New `assets` toolset** for the three tools (`FIGMA_TOOLSETS=assets` preloads it). The server instructions name icons, illustrations, images and asset export, so the AI finds the toolset when asked to draw or import an icon.
+- **`figma_enable_toolsets` names the tools you must call by name.** Tools that can overwrite or delete (here `figma_import_svg` and `figma_export_assets`) can't run through `figma_call`, so the reply now lists the ones it just enabled and how to reach them if your client doesn't refresh its tool list.
+- **The screenshot tools point to `figma_export_assets`** when what you need is a file for code (`figma_capture_screenshot`, `figma_take_screenshot`, `figma_get_component_image`).
+- **New guide:** [Import & Export](https://docs.figma-console-mcp.southleft.com/import-export). The tools reference, the comparison with Figma's MCP server, mode comparison, security, FigJam and Slides pages are updated.
+
+### Security
+
+- **Every SVG is sanitized before it reaches Figma.** An allowlist removes scripts, event handlers, `foreignObject`, external links and references, and CSS that could fetch anything. The work an SVG can cause is bounded before Figma sees it: references through `<use>`, symbols, markers, patterns, gradients, clip paths, masks, inherited paints and `<style>` rules are counted toward one cap, so a small file can't freeze Figma's plugin thread (which can't be interrupted). The sanitizer itself runs in linear time with memory caps, so a crafted SVG can't stall the server. It was hardened over two rounds of independent attacks.
+- **Export writes only inside the folder you name**: never through a symbolic link, never replacing a file unless you pass `overwrite: true`, and replacements are atomic.
+- **Every write is pinned to the file that was checked**, so switching files mid-import can't send the rest of a batch to another file.
+
+### Fixed during testing (never released)
+
+Live testing in real Figma files found problems no automated test could, all fixed before release:
+
+- Figma's plugin sandbox rejects any script containing the text `import(` (even inside a string), which blocked every icon update. All text sent to Figma is now escaped so this can't happen, whatever an icon is named.
+- Figma copies a shape's fill onto the shape's regions. Treating those copies as multi-color artwork sent every filled icon down the path that resets instance overrides.
+- SVG imports got a white background box; import sections stayed at FigJam's default 500×500 size.
+- A file still being saved while it was read could be imported cut short.
+
+### Internal
+
+- `scripts/update-tool-counts.mjs` follows tool registrations nested inside registered modules (it undercounted Cloud Mode).
+- `tests/published-dependencies.test.ts` no longer treats plugin-script text as an import.
+- `REST_TOOLS` is now `OPEN_WORLD_TOOLS` in `src/core/tool-annotations.ts`.
+- 450 new tests (2,552 in total).
+
+
+## [2.1.2] - 2026-11-27
+
+Community fixes and a dependency update. **Re-import the Desktop Bridge plugin** (`manifest.json`) to get the selection fix's plugin side; everything else works without it.
+
+### Fixed
+
+- **Colors keep their transparency in visual specs** (#165, thanks @goranai). The design-system kit and library tools reported a 25% black shadow as solid `#000000`. Colors below full opacity now come through with their alpha (`#00000040`).
+- **Aliases no longer resolve into the wrong collection when two collection names slugify alike** (#160, thanks @rahul05ranjan). "Brand/Light" and "Brand Light" both become `brand-light`. A token path that both collections define resolved to whichever was read last; it is now left unresolved with a warning to rename one. Paths only one collection defines still resolve.
+- **Gradient tokens export as CSS gradients** (#161, thanks @rahul05ranjan). CSS variables, SCSS, and Tailwind v3 and v4 wrote gradients as raw JSON. They now become `linear-gradient(...)`, including DTCG's array-of-stops form and color-object stops. Tailwind v3 puts them under `backgroundImage`. A gradient with an unresolved `{alias}` stop is skipped with a warning instead of producing broken CSS.
+- **`figma_get_selection` reports a selection made before the plugin connected** (#157, thanks @pnd280). It used to say "Nothing is selected" until the next selection change. The plugin now sends its selection when it connects, and older plugins get a live read.
+- **`figma_set_layout` keeps a frame's size when it turns auto layout on, and `wrap` works** (#154). Figma makes a frame hug its children when auto layout is switched on, so a 560px frame could shrink or grow. Turning on wrap now also fixes a hugging main axis, which Figma requires for wrapping.
+- **"All bridge ports are taken" is explained** (#155). When all 10 ports were held by other sessions, every tool said to open the plugin. Tools now say the ports are taken and list the sessions holding them (port, pid, start time, last tool call), with what to do.
+- **`figma_set_text` errors no longer add an unrelated "Make sure the node is a TEXT node" hint.**
+
+### Security
+
+- **The npm package audits clean** (`npm audit --omit=dev`: 0 vulnerabilities): `hono` 4.13.23 and `@hono/node-server` 2.1.11.
+- **Cloud Mode uses the patched MCP SDK.** Its `agents` dependency pinned `@modelcontextprotocol/sdk` 1.26.0, which has four high-severity advisories. It now shares the 1.32 copy the rest of the server uses.
+
+
+## [2.1.1] - 2026-11-27
+
+Accessibility lint accuracy. **Re-import the Desktop Bridge plugin** (`manifest.json`) to get these fixes: they run inside the plugin.
+
+### Fixed
+
+Linting a real design system's control components with `figma_lint_design` reported WCAG problems that weren't there. All five causes were generic:
+
+- **Focus rings on a child layer are recognised.** Only the variant's own border and shadow were checked, so a ring drawn as a "Focus Ring" layer was missed, and only the first focus variant was looked at. Now every focus variant is checked, layers included, and a ring only counts if the matching non-focus variant doesn't already have it. Container sets ("Checkbox Group", "Tabs") are no longer asked for their own focus variant; their items are.
+- **A table isn't a tab control.** Control names matched as substrings, so "tab" matched "table". That flagged a table's surface for non-text contrast and failed every checkbox inside it for target size. Names now match whole words, and camelCase names like `IconButton` still count.
+- **Disabled states are exempt from contrast**, as WCAG 1.4.3 and 1.4.11 say for inactive components: text and non-text contrast skip disabled variants and instances.
+- **Reading order only counts content.** Text, instances and frames holding text are compared; a focus outline or a toggle's knob is decoration.
+- **"Disabled without context" is a best-practice hint, not a WCAG AA warning.** It fired once per disabled variant of a component set, but only the screen using a control knows why it's disabled, and native `disabled` conforms. It's now reported once per set, in the `best-practice` group.
+
+On Altitude's control components this took the false findings to zero (Table 19 → 0, Checkbox 7 → 0) while the one real issue, a hover state at 4.1:1, is still reported. Each case has a regression test that fails on the previous code.
+
+
+## [2.1.0] - 2026-11-27
+
+### Added
+
+- **`figma_reset_variable_override`** puts a variable in an extended collection back to the value it inherits, in one mode or all. Figma's API only clears every mode at once, so resetting one mode keeps the others' overrides.
+- **`figma_extend_library_collection` extends the file's own collections** (`collectionId`), not only library ones. Its listing now shows both kinds.
+
+### Fixed
+
+- **Write tools no longer report success for changes Figma refused.** The plugin passed a refused command back as an ordinary result, so tools that didn't check it said "updated successfully" and nothing was written. For example, `figma_update_variable` with a mode id Figma rejects. The server now treats any refused command as an error, with every installed plugin version, so the tool returns Figma's reason. Affected tools that didn't check: variable update, rename, add/rename mode, create collection, and most Slides and FigJam tools.
+- **Extensions of library collections are readable.** `figma_get_variables` filtered by such an extension returned nothing, because its variables belong to the library rather than the file. It now returns every variable with its value in each mode of the extension, marked overridden or inherited.
+- **An extension's `defaultModeId` is its real mode id.** Figma reports it in a short form (`12:0`) that it then refuses as a mode id; it now matches the extension's modes.
+- **A collection filter that matches only empty collections returns them** instead of an empty list, so an empty collection doesn't look missing.
+- **`figma_get_library_analytics`:**
+  - Lists unused assets. Figma only reports assets that are in use, so the tool now compares against what the library publishes. If that list can't be read, the result says unused wasn't checked.
+  - Names variants with their component set (`Button / Variant=Primary, State=Default`); many variants share names like `State=Default`.
+  - Explains an empty result: the file publishes nothing, or nothing uses it yet.
+  - A 404 now says the token's account can't open the file. It used to blame the plan.
+  - No insertions or detachments in the date range is no longer reported as "nothing uses them". Existing uses are shown by metric `usages`.
+  - Unused assets are counted per asset, not per name. Variables are named with their collection, since two collections can share a name.
+
+## [2.0.0] - 2026-11-26
+
+The biggest update to how the server talks to AI clients since it began. It is rebuilt on the MCP SDK v2, much cheaper to run, and built around one rule for generating designs: build with what the design system has, and mark what it doesn't. **Re-import the Desktop Bridge plugin** (`manifest.json`) to get the lint fixes.
+
+### ⚠️ Upgrading from 1.x
+
+- **Tools now load in toolsets (Local Mode).** A core set is always listed: status, navigation, component search and resolve, building, token binding, audit, lint, screenshots and `figma_execute`. The rest are grouped into toolsets (`inspect`, `variables`, `components`, `parity`, `docs`, `debug`, `motion`, `figjam`, `slides`, `extraction`) that the AI switches on with `figma_enable_toolsets` when a task needs them. AI clients handle this on their own.
+- **Scripts or automations that call a non-core tool by name** without enabling its toolset first now get the protocol error `Tool <name> disabled`. Set **`FIGMA_TOOLSETS=all`** to list every tool as before, or `FIGMA_TOOLSETS=variables,parity` to preload the toolsets you always use. (`figma_call` on a tool whose toolset is off names the toolset to enable. It runs only non-destructive tools from enabled toolsets, so per-tool permission rules in your client still apply to core and destructive tools.)
+- **`figma_get_variables`** no longer lists `useConsoleFallback` and `parseFromConsole`. Both had done nothing since the CDP removal. Calls that still pass them work, because unknown arguments are ignored.
+- **Cloud Mode is unchanged.** It still lists every tool and runs on SDK v1.
+
+### Added
+
+- **MCP SDK v2 and protocol 2026-07-28** for the local server. Clients on 2025-era protocols keep working.
+  - **Skills over MCP:** seven skills are served by the server and load only when used. Covered: generating with the design system (Figma and code), grading a generation, design↔code parity, token sync, accessibility review, and connection troubleshooting.
+  - **MCP Tasks:** slow tools (design-system kit, health audits) can run as tasks the client polls instead of blocking.
+  - **Confirmation prompts:** destructive operations ask the person first (deleting a variable collection, a replace-mode token import, removing dev resources). Each confirmation is tied to the exact file and items, so a file switch between question and answer can't redirect it.
+  - **Behavior hints on every tool** (read-only, destructive, idempotent, open-world), checked by a test.
+- **Toolsets:** `figma_enable_toolsets` and `figma_call`, described under Changed.
+- **Design-system adherence.** Generation builds with real components and marks gaps instead of inventing look-alikes.
+  - **`figma_resolve_components`** maps each UI need to a real component: matched, possible (a person confirms) or gap. A gap comes back as an explained `GAP:` note to place where the element belongs. `parts` checks that a matched component has what the request needs, such as a card's image, and reports missing parts. It returns default-variant keys ready to instantiate, and archived or private components are never offered.
+  - **`figma_audit_adherence`** checks a built frame for hand-built look-alikes, new or off-system components, hand-drawn vectors, values not bound to variables or styles, and instance overrides. It also checks the gap notes: a note that doesn't explain itself is flagged, and a note standing in for a component the system has is an error.
+  - **`figma_audit_code_adherence`** runs the same check on generated code: re-implemented components, unknown tokens, hardcoded colors and lengths, Tailwind arbitrary values, and raw HTML where the system has a component.
+  - **`figma_check_library_parity`** pairs a Figma library with its code library and compares props, variants and states. It reads a Custom Elements Manifest or React source (`cva` variant maps and TypeScript literal unions), and it honors recorded decisions (contracts' `omit`/`pairWith`, or inline).
+  - **`figma_bind_tokens`** binds spacing, radius, size, opacity and typography to existing variables, and applies text and effect styles. It never creates a token; an unknown name comes back with the closest real ones.
+- **New Figma APIs, all in optional toolsets:**
+  - **`figma_manage_dev_resources`** lists, adds, edits or deletes the code, Storybook and docs links on components in bulk.
+  - **`figma_find_usages`** shows where a style, variable or component is used, so you can check the impact before changing or retiring it.
+  - **`figma_get_library_analytics`** reports library usage across the organization: instances, unused assets, insertions and detach rates. It needs Enterprise and a token with `library_analytics:read`.
+  - **`figma_extend_library_collection`** creates an extended collection (a brand or product theme) from a library collection. It also needs Enterprise.
+- **`figma_get_component_for_development_deep`** takes `css: true` to return Figma's generated CSS for the node and its layers.
+- **`figma_get_design_system_summary`** lists Figma Specs documents in the file (title and page). Spec content isn't readable from plugins, so the summary points to Figma's MCP server for it.
+
+### Changed
+
+- **~85% fewer tokens of tool definitions per message.** Every listed tool's definition is sent to the model with every message. Listing all tools cost ~59,600 tokens; the core set costs ~9,200, and a toolset adds only its own tools. Clients refresh their list when a toolset is enabled. Verified in Claude Code, where the enabled tools appeared and ran directly.
+- **Shorter tool descriptions** for the core tools, with every rule kept: about 27% less text. Haiku and Sonnet both picked the right tool and arguments on all 32 tasks of a tool-choice test, before and after.
+- **Smaller results.**
+  - Lint, accessibility, design-system extraction, token and Cloud tool results are compact JSON instead of indented, about half the size for nested data.
+  - Component search returns a one-sentence description per hit, drops repeated fields, and hides private and archived components. On a 25-result search that is 28–41% smaller.
+- **The generation skill builds a section per script, not a node per tool call.** On a full dashboard build this cut tokens from ~166k to ~125k, tool calls from 35 to 22 and time from 7.4 to 2.7 minutes, with the audit still at 100.
+- **Unclear component matches are settled by checking the candidates first.** If one clearly fits, the AI uses it and says why. It asks the person only when it's a genuine toss-up. This prevents gap notes for things the system can do.
+
+### Fixed
+
+- **`figma_lint_design` WCAG false positives** (plugin re-import):
+  - Contrast now accounts for alpha.
+  - A control passes non-text contrast if either its fill or its border reaches 3:1.
+  - Group containers are no longer treated as tap targets.
+  - The spacing exception for target size is applied.
+- **Token export:** a number variable scoped only to color opacity (`COLOR_OPACITY`) exports as a 0–1 number, like `OPACITY`, instead of as a dimension.
+- **Dev-resource and library lookups** are time-bounded. Figma doesn't answer them while a file's window is in the background, so they now report "focus the file's window and retry" instead of hanging.
+
+
+## [1.46.0] - 2026-10-29
+
+Shaders, layout, wide-gamut color and text typography, built on Figma's Plugin API Updates 130–141. Server-only: no plugin re-import needed.
+
+### Added
+
+- **`figma_list_shaders`** lists the shaders applied in a file, page or layer: each one's id, kind (fill or effect), the layers using it, and its properties with name, type and default. It also lists shaders from your libraries.
+- **`figma_apply_shader`** applies a shader to fills, strokes or effects, or changes one already applied, with properties set by name (`{turbulence: 40, cloudColor: "#E8F4FF"}`) instead of Figma's internal property keys. Colors take hex, any property can bind a variable, and an unknown name changes nothing and lists the valid ones.
+- **`figma_set_layout`** sets auto layout or grid layout in one call: direction, gap, padding, alignment including `SPACE_EVENLY` and `SPACE_AROUND`, wrap, and sizing; grid tracks written CSS-style (`"240px 1fr 1fr"`, `"repeat(3, 1fr)"`, `"auto"`), gaps, auto rows, auto flow, and child placement with spans. Before this, layout needed `figma_execute`.
+- **`figma_set_fills` and `figma_set_strokes` accept CSS colors**: `oklch()`, `oklab()`, `lab()`, `lch()`, `color(display-p3 …)`, `rgb()` and `hsl()`. Fully opaque OKLCH and P3 colors keep their source color space in Figma. Hex colors work exactly as before.
+- **`figma_set_text` sets text wrap style and variable-font axes**: `textWrapStyle` (`BALANCE` or `PRETTY`, like CSS `text-wrap`) and `fontVariations` (`{wght: 550}`), with the font's real axes listed when one is wrong. `text` is now optional, so styling can change without retyping the text.
+
+## [1.45.1] - 2026-10-29
+
+Patch, server-only: no plugin re-import needed.
+
+### Fixed
+
+- **`figma_get_code_layers` no longer hangs on a file in a background window.** Figma never answers dev-resource and related-link lookups while a file's window isn't focused, so the tool waited out its 2-minute timeout and returned nothing. Each lookup now gets 3 seconds, and after the first one runs out the rest are skipped. The tool returns the code layers it found, with `linksUnavailable: true` and a note to bring the file to the front for links.
+- **Tool docs match the tools again.** An audit of every tool's real parameters against the docs fixed examples that used parameters which don't exist: `figma_take_screenshot`, `figma_instantiate_component`, `figma_create_child`, `figma_add_component_property`, `figma_create_variable`, `figma_get_token_values` and `figma_set_text`. It also added sections for `figma_reconnect`, `figma_get_component_for_development_deep` and `figma_analyze_component_set`, and fixed the quick-reference grouping: Slots tools appeared under Code Layers, and component-property tools under Shared Library Variables. The homepage now covers Motion.
+
+## [1.45.0] - 2026-10-28
+
+Motion tools and motion tokens, built on Figma's Plugin API Updates 130–141. Server-only: no plugin re-import needed.
+
+### Added
+
+- **Motion tools.** Five new tools for Figma Motion (beta):
+  - `figma_get_animations` reads a layer's animation styles, keyframe tracks and timeline, with CSS easings and token bindings.
+  - `figma_apply_animation` animates a layer with a Figma preset, a custom animation style, or manual keyframes for any animatable property, paint color or effect. Easing can bind to an EASING variable and a preset's duration to a TIMING variable.
+  - `figma_remove_animation` removes an animation style, a keyframe track, or everything.
+  - `figma_manage_animation_styles` lists Figma's presets with their options, and creates, updates and deletes reusable custom animation styles.
+  - `figma_export_animation` exports an animated frame as MP4, GIF or WebM (Local Mode writes the file and won't replace an existing one without `overwrite: true`; Cloud Mode returns base64 up to 5 MB).
+- **`figma_get_code_layers`** finds Figma code layers on a page or across the file. Figma's APIs don't expose code-layer source, so the tool reports position, size and linked dev resources, and points to Figma's own MCP for creating and editing them.
+- **Motion tokens can be written.** `figma_import_tokens` now creates and updates TIMING and EASING variables from DTCG `duration` and `cubicBezier` tokens, where it used to skip them. `figma_create_variable`, `figma_batch_create_variables`, `figma_batch_update_variables` and `figma_setup_design_tokens` accept TIMING (seconds, `"300ms"`, `"0.3s"`) and EASING (`cubic-bezier(...)`, a Figma easing name, or `spring(bounce)`).
+
+### Fixed
+
+- **Easing variables export again.** Figma changed the EASING value shape in August 2026 (`easingFunctionCubicBezier` / `easingFunctionSpring`), and `figma_export_tokens` only read the earlier shape, so new easing variables exported as plain strings. Both shapes are read now. Springs and holds keep their exact value in `$extensions["figma-console-mcp"].spring` for round-trip, and changing only a spring's bounce is detected on import.
+- **No more endless motion-token diffs.** Figma stores motion numbers at 32-bit precision (0.2 reads back as 0.20000000298), so a re-import would always see a change. Exported easing curves and durations are rounded.
+
+## [1.44.2] - 2026-10-27
+
+Cloud Mode fix, server-only: no plugin re-import needed.
+
+### Fixed
+
+- **Looking up a library component by key works in Cloud Mode.** `figma_get_library_component_by_key` calls Figma's `/v1/components/:key` and `/v1/component_sets/:key`, which need the `library_assets:read` scope, and Cloud sign-in never asked for it, so those calls returned 403. Sign-in now requests it, and Figma's consent screen lists *"Read published components and styles data"*. Existing Cloud sessions keep their original scopes: sign in again to use these lookups. Personal access tokens need **Library assets** (see the setup guide).
+
+
+## [1.44.1] - 2026-10-27
+
+A Cloud Mode sign-in fix, clearer token-scope errors, and up-to-date setup guides for Codex, Gemini CLI and Antigravity. Server-only: no plugin re-import needed.
+
+### Fixed
+
+- **Cloud Mode no longer rejects a working personal access token that lacks the Current user scope.** Cloud Mode checks a token by calling Figma's `/v1/me`, which needs `current_user:read`. Figma answers **401** for a bad token but **403** for a real token without that scope, and both were treated as `invalid_token`. Our setup guide never listed that scope, so tokens made by following it were rejected. A 403 now counts as a genuine token.
+
+### Changed
+
+- **A 403 from the Figma API says what's missing.** The error now names the request and the scope it needs, for example *"GET /v1/files/…/components needs the library_content:read scope"*, and says how to fix it. For variables, it explains that Figma only grants that scope on Enterprise plans and points to the Desktop Bridge instead.
+
+### Documentation
+
+- **Complete token scope list.** The setup guide now lists every scope the server's REST calls use: File content, File versions, Library content, Library assets, Comments, Current user, and Variables (Enterprise, optional). Library content, Library assets and Current user were missing. A new troubleshooting entry maps each 403 to the scope it needs. (Thanks to @arevlo-flow for raising this in #42.)
+- **Setup for OpenAI Codex, Gemini CLI and Google Antigravity**, written against each platform's current docs and checked with `@openai/codex` 0.165.0 and `@google/gemini-cli`. (Thanks to @abhijitchirde for #19.)
+  - Codex: the CLI command, the app and IDE form, and `~/.codex/config.toml`. The guide raises Codex's default 10 s startup and 60 s tool timeouts, which are too short for a first `npx` download and for long `figma_execute` calls.
+  - Gemini CLI: `gemini mcp add -s user` and `settings.json`, with a note that Antigravity CLI replaced Gemini CLI for free-tier and Google One accounts in June 2026.
+  - Antigravity (IDE, CLI, app): `mcp_config.json`, with `timeoutSeconds: 300`.
+
+
+## [1.44.0] - 2026-10-27
+
+Local Mode can serve MCP over HTTP, so several local clients can share one server. It's opt-in and server-only: nothing changes unless you set the new variable, and no plugin re-import is needed.
+
+### Added
+
+- **Optional Streamable HTTP endpoint (#48).** Set `FIGMA_MCP_HTTP_PORT` (for example `9300`) and the server also serves MCP at `http://127.0.0.1:<port>/mcp`, alongside stdio. Any local MCP client can then connect to a running server and share its Desktop Bridge connection, instead of each client starting its own.
+  - Each HTTP client gets its own session, just as each stdio client gets its own server, and all of them share the plugin connection.
+  - Sessions close when the client ends them, after 30 minutes idle, or (least recently used first) past 32 open. Clients reconnect on their own.
+  - The URL appears in the server's port file (`mcpHttpUrl`), in `figma_get_status` under `transport.mcpHttp`, and in `otherInstances`, so other tools can find it.
+  - It only serves loopback. It binds `127.0.0.1` and refuses any request whose `Host` isn't localhost, which blocks DNS rebinding, and any request from a browser page that isn't on localhost. Set `FIGMA_MCP_HTTP_TOKEN` to also require `Authorization: Bearer <token>`.
+  - If the port is taken or the value is invalid, the endpoint stays off and `figma_get_status` says why. stdio keeps working.
+
+
+## [1.43.0] - 2026-10-27
+
+Security dependency update, server-only: no plugin re-import needed, and tools behave as before.
+
+### Security
+
+- **Upgraded `@modelcontextprotocol/sdk` to 1.32.1 and `zod` to 4 (#141).** This clears all seven production advisories against the npm package, including GHSA-46jr-4wx8-v453, where a single request could exhaust server memory during validation, and GHSA-mrhx-c7xc-m3w5 in zod. `npm audit --omit=dev` now reports 0 vulnerabilities. The fix covers Local Mode and both Cloud endpoints (`/mcp` and `/sse`).
+
+### Changed
+
+- **Tool schemas are generated by zod 4.** The tools, parameters and validation rules are the same. What clients see differs slightly: the top-level `additionalProperties: false` is gone (unknown arguments were already ignored), integer parameters carry a safe-integer `maximum`, and invalid arguments are reported as *"Invalid input: expected string, received number"* instead of *"Expected string, received number"*.
+- **No `propertyNames` in tool schemas.** zod 4 adds `propertyNames: {"type": "string"}` to every key/value parameter (such as `valuesByMode` or `overrides`). It adds nothing, since JSON keys are always strings, and Gemini rejects it with a 400, so the server removes it from `tools/list`.
+- The Cloudflare Worker stays on `agents` 0.7. Version 0.30 and later need a newer Workers runtime and compatibility date, which will ship with the `wrangler` upgrade (#145).
+
+
+## [1.42.1] - 2026-10-27
+
+Two reliability fixes, server-only: no plugin re-import needed.
+
+### Fixed
+
+- **Commands no longer pile up behind a plugin that's stuck on a timed-out script (#94).** Figma can't interrupt a running plugin script, so after a timeout the plugin may still be working, and every command sent after it waited in line. Each one timed out in turn, and could still run long after the caller gave up. Now:
+  - The first timeout says the script may still be running in Figma.
+  - If a second request times out behind an unanswered one, the error says which request the plugin is stuck on.
+  - Later commands to that file then fail immediately with *"The Desktop Bridge plugin is still busy with … sent Ns ago"* instead of being queued.
+  - The busy state clears when the plugin's late reply arrives, when the plugin is closed and reopened, or after 10 minutes. Other files aren't affected. A late reply is logged instead of being dropped silently.
+- **A new server no longer shuts down one that's in use (#69).** When all ten ports (9223–9232) were taken, for example by one server per Codex thread, a new server ended the *oldest* running server, even if a thread was working with it. Servers now record their last tool call in their port file. Eviction ends the *least recently used* server, so a thread that never touched Figma goes first, and it never ends a server started or used in the last two minutes.
+
+### Changed
+
+- **`figma_execute` accepts a `timeout` of up to 300000 ms (5 minutes)**, up from 30000, for long scripts. The default stays 5000 ms.
+
+
+## [1.42.0] - 2026-10-27
+
+`figma_get_comments` now returns comment threads in a compact form, with filters and paging. On a file with hundreds of comments the response drops from about 97K characters to under 10K. Server-only: no plugin re-import needed. Thanks to @OAPrilepa (#139).
+
+### Changed
+
+- **Comments come back as threads.** Each result is a root comment with its replies, newest activity first. The compact default keeps the author handle, message, timestamps, pinned node, resolved time and reaction counts. Pass `format: "full"` for the raw Figma API fields.
+- **Results are paged: 30 threads by default.** Use `limit` (up to 200) and `offset`; `summary.has_more` says when more remain. Callers that relied on getting every comment in one call should pass a higher `limit` or page through.
+- **Summary counts are per thread.** `summary.total`, `active` and `resolved` count threads, not comments. `summary.comments_total` counts every comment, including replies, and `summary.matched` counts threads that passed the filters.
+
+### Added
+
+- **`node_id`, `thread_id` and `since` filters.** `node_id` returns threads pinned to that node, and by default to anything nested inside it. A `node-id` in a pasted `fileUrl` does not filter. `thread_id` (a root or reply id) returns that thread even if it is resolved. `since` keeps threads with activity at or after an ISO date.
+
+## [1.41.5] - 2026-10-27
+
+A fifth round of component-set analysis fixes. They come from comparing, property by property, every variant the analyzer reported as unchanged against its default, across every component set in three more files. **Re-import the Desktop Bridge plugin** (Plugins → Development → Import plugin from manifest → `~/.figma-console-mcp/plugin/manifest.json`) to get them.
+
+### Fixed
+
+- **`figma_analyze_component_set` reported no change for 67 variants that do differ from their default.** Six kinds of change were never compared:
+  - **Paints other than solid colors.** Gradients, image fills and paint opacity were ignored, so a badge's gradient per variant, a thumbnail's image vs loading state, and a cursor stroke faded to transparent all came back as no change. Fills and strokes now read as the token, the hex, `linear-gradient(#a, #b)` or `image`, with `@0.5` when the paint is partly transparent.
+  - **Corner radius.** Round vs square chips and buttons, progress-bar shapes and toggle-group ends now report `cornerRadius`/`variantRadius` (a number or token, or `"tl tr br bl"` when the corners differ).
+  - **Typography and label text.** Text layers now report changes to font size, family and style, underline, case, line height, letter spacing and the text itself (`Upload photo` → `Upload poster`).
+  - **Swapped spacing and size tokens.** A variant can bind padding, gap or width to a different token while the value in the current mode stays the same. These now show up under `tokens`, e.g. `{ "paddingLeft": "space/inset-b" }`.
+  - **Nested layer geometry.** Changes to a nested layer's size and rotation, and to its position when auto-layout doesn't place it (a tooltip pointer moving between corners), are reported under `layers`.
+  - **Vector shapes.** Icon paths and progress arcs that change between variants are reported as `shape`.
+
+- **Analysis gets 120 seconds instead of 30.** Comparing all of the above costs about 2–3× more time per variant (CBDS Button, 135 variants: 1.0 s → 2.8 s), so very large sets could have hit the old limit.
+
+After the fix, across 1,800+ variants in three files (CBDS, Eventz, FDS Evals), every variant reported as unchanged is identical to its default.
+
+
+## [1.41.4] - 2026-10-26
+
+More component-set analysis fixes, found by running v1.41.3's shipped plugin against a real file. **Re-import the Desktop Bridge plugin** (Plugins → Development → Import plugin from manifest → `~/.figma-console-mcp/plugin/manifest.json`) to get them.
+
+### Fixed
+
+- **`figma_analyze_component_set` missed background changes on buttons.** A button's background usually sits on the variant itself, while the layer the analyzer treats as the main one is the label frame inside it. A hover that only changes the background came back as no change, and Primary vs Danger only reported the text color. Each variant's `diffFromDefault` now includes `variantFill` and `variantStroke` (e.g. `"variantFill": "semantic/color/background/primary/weak"`).
+- **Variants that differ only in auto-layout diffed as identical.** On a Button Group, `Alignment=Center` only changes the variant's alignment. It now reports `layout: { "primaryAxisAlignItems": "CENTER" }`. Direction, alignment, gap and padding are compared.
+
+On the test file, every variant in its 26 component sets now reports a difference, except four that really are identical to their default (checked property by property).
+
+
+## [1.41.3] - 2026-10-26
+
+Component-set analysis fixes found by live-testing v1.41.1 on four more design-system files. **Re-import the Desktop Bridge plugin** (Plugins → Development → Import plugin from manifest → `~/.figma-console-mcp/plugin/manifest.json`) to get them.
+
+### Fixed
+
+- **`figma_analyze_component_set` missed state changes below the first layer.** The diff read fill, stroke and text from one child layer, so a change anywhere deeper looked like no change. A radio button's checked and hover states swap the nested icon instance, whose vector changes fill token, and its disabled state sets opacity on the variant itself. All of these came back as `diffFromDefault: null`. Each variant's `diffFromDefault` now has a `layers` entry, keyed by layer path (`"Icons/Radio › Icon": { "fill": "color/content/weak-hover" }`, `"Icons/Radio": { "component": "state=hover" }`), plus `variantOpacity`, `layersAdded` and `layersRemoved`. On that file, 8 of 9 variants now report their differences, up from 4.
+- **A layer hidden in every variant was reported as a change on all of them.** On a 135-variant button set, every non-default variant listed `visibilityChanges: { "Icon": false }`, even though the default hides it too. Visibility is now compared in both directions, and only real differences are reported: `false` means hidden in this variant, `true` means shown here but hidden in the default.
+- Opacity values are rounded (`0.4`, not `0.4000000059604645`).
+
+
+## [1.41.2] - 2026-10-26
+
+Server-only: **no plugin re-import needed** beyond v1.41.1's.
+
+### Fixed
+
+- **`figma_get_design_system_summary` and `figma_get_token_values` reported 0 tokens on every file.** They read the variables response from the wrong field, so the token half of the design-system cache was always empty, even on a file with 15,206 variables. Those tokens now come through: 6,443 color and number tokens for that file. This was the `{}` from `figma_get_token_values` reported in #120.
+
+
+## [1.41.1] - 2026-10-26
+
+Fixes for component analysis, component loading on large files, and variable paging. **Re-import the Desktop Bridge plugin** (Plugins → Development → Import plugin from manifest → `~/.figma-console-mcp/plugin/manifest.json`) to get the component fixes. Everything else works without it.
+
+### Fixed
+
+- **`figma_analyze_component_set` reported no differences between variants.** The default variant was found by searching names for a lowercase `state=default`, so sets named with Figma's usual `State=Default`, or with no state axis at all, had no default and every `diffFromDefault` was null. It now starts from Figma's own default variant (preferring a resting state when there is a state axis) and reports it as `stateMachine.defaultVariant`. Diffs now include width, height and added/removed child layers, so a 44px variant and a 284px variant no longer read as identical. Plugin re-import required. Reported by @slava-lilg (#121).
+- **Loading a file's components could time out after 300 seconds** (`figma_search_components`, `figma_get_design_system_summary`, `figma_get_design_system_kit`) on files that load in about a second. The plugin paused between batches of pages with `setTimeout`, and plugin timers are heavily throttled while Figma is in the background, so a few pauses could take minutes. The pauses are gone, and components are found with Figma's native search instead of a walk over every layer. On a 3,000-component library: 16.6s → 1.5s, same results. Plugin re-import required. Reported by @slava-lilg (#120).
+- **`figma_get_design_system_summary` reported "0 components" when the component fetch failed.** It now returns `success: false` and leaves the component counts unknown (#120).
+- **`figma_search_components` ranked results in file order**, so a component whose description mentioned "button" could come before the Button component. Results are now ranked: exact name, then name prefix, then name contains, then description-only matches.
+- **`figma_get_variables` ignored `page`/`pageSize` with `format: "full"`.** It returned every variable with no `pagination` object. Passing either now pages the full dataset and reports `pagination`. Reported by @muloka (#98).
+- **The `pagination` object had different field names depending on where the data came from** (`page`/`totalItems` from the REST API). It's now always `currentPage`, `pageSize`, `totalVariables`, `totalPages`, `hasNextPage` and `hasPrevPage`. Freshly fetched filtered results were also missing `pagination` entirely. Reported by @muloka (#99).
+- **`figma_get_component_for_development_deep` crashed on text with mixed case or decoration** ("Cannot unwrap symbol"). Mixed values are now reported as `"MIXED"`, with per-range styles in `styledSegments`. From community PR #85 by @DarWiM. Plugin re-import required.
+
+### Changed
+
+- **`figma_get_component_for_development_deep` accepts `depth: 0` for unlimited depth** (the tool description already promised it; values above 20 were clamped). Unlimited requests get a 120s timeout. From community PR #86 by @DarWiM, extended to Cloud Mode.
+
+
+## [1.41.0] - 2026-10-26
+
+Security fixes for Cloud Mode sign-in, two data-loss fixes, and a sweep of the open issue tracker. Server-only: **no plugin re-import needed**. Cloud Mode users who connect through a client other than Claude.ai or a local app will see an "Authorize access" page when they sign in. Existing `/sse` connections need to reconnect once.
+
+### Security
+
+- **Cloud Mode `/sse` sessions could use another user's Figma token.** Every `/sse` session read its token from one storage slot shared by all users, so REST calls ran with whichever user (or personal access token) had connected most recently. Each session now uses the token its own client presented, and each session id is bound to that token: a request that names a session with different credentials is refused. The shared slot is gone. The `/mcp` endpoint was not affected. Reported in #104.
+- **Cloud Mode sign-in could hand an authorization code to an attacker.** `/authorize` sent the code to any `redirect_uri`, and the "code" was the client's public `client_id`, reusable for the life of the token. Now:
+  - Codes are random, single-use, expire after 10 minutes, and are bound to the client, its redirect URI and its PKCE challenge. PKCE (S256) is required.
+  - A registered client's redirect URI must match its registration; loopback redirects may use any port (RFC 8252).
+  - Any destination other than a loopback address or Claude's hosted callback shows a consent page naming where access will be sent. This includes clients whose registration has expired.
+  - The flow must finish in the browser that started it, so a sign-in link started by someone else can't deliver your code to them.
+  
+  Reported in #104.
+- **The OAuth error page reflected its query parameters as HTML** (`/oauth/callback?error=…`). They are now escaped. Reported in #104.
+- **`figma_scan_code_accessibility` executed scripts contained in the HTML it scanned.** JSDOM ran with `runScripts: "dangerously"`, and a `<script>` could reach the Node process. Scripts and inline handlers in scanned HTML no longer run; axe-core is loaded separately. Local Mode only. Reported in #104.
+- Two attribute values in the token browser app are now escaped.
+
+### Fixed
+
+- **`figma_import_tokens` could delete every variable in a file and report success.** With a `configPath` whose source folder held `tokens.json` (the default pattern is `*.tokens.json`), the import read no files, returned `success: true` with no warnings, and planned to delete all variables; `strategy: "replace"` would have carried that out. A source folder with no matching files is now an error that names the JSON files it found, and any import that parses no tokens is refused. Reported by @slava-lilg (#122).
+- **`strategy: "replace"` deletes only inside the collections the token files contain.** A file covering one collection used to make every other collection's variables delete candidates. They are now left alone, with a warning.
+- **`figma_arrange_component_set` deleted other arranged component sets.** Each run removed every "Component Container" on the page, and each container holds its component set, so arranging a second set deleted the first set and all its variants. Only the set's own previous arrangement is replaced now. Reported by @cforsyth77 (#53).
+- **`figma_export_tokens` and `figma_import_tokens` used a stale copy of the variables.** Both read the snapshot the plugin takes when it opens, so renames and `codeSyntax` changes made afterwards were missing from exports, and imports compared against old names. Both now read variables live. If the live read fails, export falls back to the snapshot and says so. Reported by @marcinkwiatkowski605 and @BoTsch50 (#91).
+- **On Windows, abandoned servers never exited**, holding one port each until all ten were taken. The server now exits when its client closes stdin. From community PR #140 by @RomanOdokienko (#116).
+- **`figma_get_console_logs` and `figma_watch_console` claimed to capture any plugin's logs.** They only see the Desktop Bridge's own sandbox, because Figma runs one plugin at a time, each isolated. The descriptions and docs now say so (#119).
+- **The README's "Recommended Connection" section pointed npx users at the npx cache.** It now gives the stable `~/.figma-console-mcp/plugin/manifest.json` path and `--print-path`. The README, `--print-path` and `figma_get_status` explain that the folder is hidden on macOS and how to open it in Figma's import dialog (⌘⇧G). Reported by @muloka (#100, #101).
+- The published `dist/local.js` is marked executable (#73).
+
+### Added
+
+- **`figma_batch_create_variables` and `figma_setup_design_tokens` accept aliases**: pass a `VariableID:…` value, as `figma_batch_update_variables` already allowed. Reported by @muloka (#52).
+- **`fileKey` targeting for the five Slots tools**, so they can act on a connected file without switching the active file. Rejected in Cloud Mode, which pairs with one file. From community PR #112 by @Wolfr.
+
+### Changed
+
+- Dependencies updated within their semver ranges (`npm audit fix`); production advisories dropped from 12 to 2. The remaining two (`@modelcontextprotocol/sdk` < 1.32, `zod` < 4.6.6) require a coordinated upgrade of the Cloudflare `agents` package, tracked separately.
+
 
 ## [1.40.9] - 2026-10-02
 
@@ -1496,6 +2088,35 @@ Connection health protocol — agents no longer need custom health-check logic t
 - Real-time Figma Desktop Bridge plugin
 - Support for both local (stdio) and Cloudflare Workers deployment
 
+[2.5.2]: https://github.com/southleft/figma-console-mcp/compare/v2.5.1...v2.5.2
+[2.5.1]: https://github.com/southleft/figma-console-mcp/compare/v2.5.0...v2.5.1
+[2.5.0]: https://github.com/southleft/figma-console-mcp/compare/v2.4.1...v2.5.0
+[2.4.1]: https://github.com/southleft/figma-console-mcp/compare/v2.4.0...v2.4.1
+[2.4.0]: https://github.com/southleft/figma-console-mcp/compare/v2.3.3...v2.4.0
+[2.3.3]: https://github.com/southleft/figma-console-mcp/compare/v2.3.2...v2.3.3
+[2.3.2]: https://github.com/southleft/figma-console-mcp/compare/v2.3.1...v2.3.2
+[2.3.1]: https://github.com/southleft/figma-console-mcp/compare/v2.3.0...v2.3.1
+[2.3.0]: https://github.com/southleft/figma-console-mcp/compare/v2.2.0...v2.3.0
+[2.2.0]: https://github.com/southleft/figma-console-mcp/compare/v2.1.2...v2.2.0
+[2.1.2]: https://github.com/southleft/figma-console-mcp/compare/v2.1.1...v2.1.2
+[2.1.1]: https://github.com/southleft/figma-console-mcp/compare/v2.1.0...v2.1.1
+[2.1.0]: https://github.com/southleft/figma-console-mcp/compare/v2.0.0...v2.1.0
+[2.0.0]: https://github.com/southleft/figma-console-mcp/compare/v1.46.0...v2.0.0
+[1.46.0]: https://github.com/southleft/figma-console-mcp/compare/v1.45.1...v1.46.0
+[1.45.1]: https://github.com/southleft/figma-console-mcp/compare/v1.45.0...v1.45.1
+[1.45.0]: https://github.com/southleft/figma-console-mcp/compare/v1.44.2...v1.45.0
+[1.44.2]: https://github.com/southleft/figma-console-mcp/compare/v1.44.1...v1.44.2
+[1.44.1]: https://github.com/southleft/figma-console-mcp/compare/v1.44.0...v1.44.1
+[1.44.0]: https://github.com/southleft/figma-console-mcp/compare/v1.43.0...v1.44.0
+[1.43.0]: https://github.com/southleft/figma-console-mcp/compare/v1.42.1...v1.43.0
+[1.42.1]: https://github.com/southleft/figma-console-mcp/compare/v1.42.0...v1.42.1
+[1.42.0]: https://github.com/southleft/figma-console-mcp/compare/v1.41.5...v1.42.0
+[1.41.5]: https://github.com/southleft/figma-console-mcp/compare/v1.41.4...v1.41.5
+[1.41.4]: https://github.com/southleft/figma-console-mcp/compare/v1.41.3...v1.41.4
+[1.41.3]: https://github.com/southleft/figma-console-mcp/compare/v1.41.2...v1.41.3
+[1.41.2]: https://github.com/southleft/figma-console-mcp/compare/v1.41.1...v1.41.2
+[1.41.1]: https://github.com/southleft/figma-console-mcp/compare/v1.41.0...v1.41.1
+[1.41.0]: https://github.com/southleft/figma-console-mcp/compare/v1.40.9...v1.41.0
 [1.40.9]: https://github.com/southleft/figma-console-mcp/compare/v1.40.8...v1.40.9
 [1.40.8]: https://github.com/southleft/figma-console-mcp/compare/v1.40.7...v1.40.8
 [1.40.7]: https://github.com/southleft/figma-console-mcp/compare/v1.40.6...v1.40.7

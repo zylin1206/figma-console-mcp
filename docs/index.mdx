@@ -4,7 +4,7 @@ description: "A design-system-focused MCP server for Figma: bidirectional Figma-
 ---
 
 <Note>
-**Accuracy & safety fixes (latest v1.40.9):** Nine patches since v1.40.0's Design System Extraction, driven by community reports. Generated component docs now describe every variant accurately — backgrounds, hidden layers and the properties that show them, per-corner radius and border tokens, typography and layer structure across variants, and source links pinned to a commit. `figma_export_tokens` can no longer overwrite a token file from the wrong Figma file, overrides in extended variable collections are visible, min/max sizing survives every JSON extraction path, colors set to another color at an opacity export and import with their link intact, and the published package passes `npm audit` cleanly. Server-only — no plugin re-import needed. [See what's new →](https://github.com/southleft/figma-console-mcp/blob/main/CHANGELOG.md#1409---2026-10-02)
+**v2.5: Token exports resolve variables from other libraries:** When your variables alias a shared library (a theme on top of a primitives library), `figma_export_tokens` and the Token Browser read those library variables through the Desktop Bridge, so CSS, SCSS, Tailwind, Style Dictionary and the other formats write real values instead of skipping the tokens, and DTCG carries the library collections as their own sets. Read-only: import never changes library variables. Latest v2.5.2 is bug fixes; re-import the Desktop Bridge plugin after updating. [See what's new →](https://github.com/southleft/figma-console-mcp/blob/main/CHANGELOG.md#252---2026-12-09)
 </Note>
 
 # Your Design System as an API
@@ -15,10 +15,10 @@ Figma Console MCP is a design-system-focused MCP server. It connects AI assistan
 
 <Columns cols={2}>
   <Card title="Bidirectional" icon="arrows-rotate">
-    Figma ⇄ code. Export variables to 10 token formats and import DTCG edits back with round-trip IDs, extract a design system from an existing codebase, and compare components with their code.
+    Figma ⇄ code. Export variables to 10 token formats and import DTCG edits back with round-trip IDs, extract a design system from an existing codebase, export icons and images for your repo, and compare components with their code.
   </Card>
   <Card title="Writes to Figma" icon="wand-magic-sparkles">
-    Variables, components and component sets, Slots, annotations, FigJam boards, and Slides, plus any Plugin API code through `figma_execute`.
+    Variables, components and component sets, Slots, Motion animations, shaders, auto layout and grid layout, SVG icons (as components and variant sets) and images, web pages and your localhost app as editable frames bound to your tokens, annotations, FigJam boards and diagrams from Mermaid, and Slides, plus any Plugin API code through `figma_execute`.
   </Card>
   <Card title="Deterministic checks" icon="list-check">
     Rule-based checks that return the same result every run: design-code parity, accessibility on the canvas and in code, and design-system health.
@@ -113,6 +113,24 @@ Real component data. Real token values. Real code that uses your actual design s
 ## Capabilities
 
 <AccordionGroup>
+  <Accordion title="Design-System Adherence (v2.0)" icon="compass">
+    Build with what exists and mark what doesn't.
+    - **Resolve** each UI need, and each part such as a card's image, to a real component with `figma_resolve_components`. Whatever the system lacks becomes an explained `GAP:` note placed where the element belongs, never a look-alike.
+    - **Audit** generated Figma frames (`figma_audit_adherence`) and code (`figma_audit_code_adherence`) for hand-built look-alikes, off-system components and values not bound to tokens.
+    - **Check library parity** between a Figma library and its code library down to props, variants and states (`figma_check_library_parity`).
+    - **Bind** spacing, radius and type to existing variables only (`figma_bind_tokens`).
+  </Accordion>
+
+  <Accordion title="Token-Efficient Toolsets (v2.0)" icon="bolt">
+    A core set of tools is always listed. The rest load in toolsets the AI switches on when a task needs them (`figma_enable_toolsets`), so every message carries ~9k tokens of tool definitions instead of ~60k. `FIGMA_TOOLSETS=all` restores the full list; `figma_call` covers clients that don't refresh their tool list. Skills are served by the server and load on demand.
+  </Accordion>
+
+  <Accordion title="Dev Resources, Usage & Library Analytics (v2.0)" icon="link">
+    - **Link components to code:** add their code, Storybook and docs links in bulk (`figma_manage_dev_resources`).
+    - **Impact before change:** see where a style, variable or component is used before you change it (`figma_find_usages`).
+    - **Enterprise:** library adoption and detach rates (`figma_get_library_analytics`), and extended collections for brand themes from a library or local collection (`figma_extend_library_collection`, with `figma_reset_variable_override` to undo an override).
+  </Accordion>
+
   <Accordion title="Design System Extraction" icon="palette">
     Extract variables, styles, and components as structured data. Export to CSS custom properties, Tailwind config, Sass variables, or JSON.
 
@@ -139,7 +157,7 @@ Real component data. Real token values. Real code that uses your actual design s
     Score your design system's health with a deterministic six-category audit — naming & semantics, token architecture, component metadata, accessibility, consistency, and coverage — from any MCP client.
 
     - `figma_audit_design_system_report` — Scored report as data: bounded summary, per-category chunked drill-down, clamped full JSON. Live-first fileKey-verified data with the source disclosed; 5-minute cache; every finding states whether this MCP can auto-fix it (with the exact tools) or needs a design decision
-    - `figma_audit_design_system` — The same audit as a visual dashboard (MCP Apps hosts with `ENABLE_MCP_APPS=true`)
+    - `figma_audit_design_system` — The same audit as a visual dashboard (clients that support MCP Apps)
   </Accordion>
 
   <Accordion title="Shared Library Inspection" icon="book">
@@ -156,7 +174,7 @@ Real component data. Real token values. Real code that uses your actual design s
 
     - `figma_get_console_logs` — Retrieve logs with filtering
     - `figma_watch_console` — Real-time log streaming
-    - `figma_take_screenshot` — Capture UI state for debugging
+    - `figma_take_screenshot` — Export an image of a page or node for visual checks
   </Accordion>
 
   <Accordion title="Design Creation" icon="paintbrush">
@@ -167,8 +185,38 @@ Real component data. Real token values. Real code that uses your actual design s
     - `figma_create_component_set` — Build a full variant set from an axes matrix (or combine existing components) in one call — variant keys returned, ready to instantiate
     - `figma_arrange_component_set` — Organize variants with labels
     - `figma_create_slot` / `figma_append_to_slot` — Add slots to components and populate them on instances (Figma Slots, GA at Config 2026), plus `figma_get_slots`, `figma_reset_slot`, and `figma_add_slot_property`
+    - `figma_apply_animation` / `figma_manage_animation_styles` — Animate layers with Figma Motion presets, custom animation styles or keyframes, with easing and duration bound to Timing/Easing tokens, plus `figma_get_animations`, `figma_remove_animation`, and `figma_export_animation` (MP4, GIF, WebM)
+    - `figma_get_code_layers` — Find Figma code layers on a page or across the file
+    - `figma_apply_shader` / `figma_list_shaders` — Apply shaders and set their properties by name
+    - `figma_set_layout` — Auto layout and grid layout in one call, with CSS-style grid tracks and child placement
     - `figma_create_variable` — Add design tokens
-    - Plus dedicated tools for creating, moving, resizing, cloning, renaming, and deleting nodes, and for text, fills, strokes, image fills, instance properties, and component properties
+    - Plus dedicated tools for creating, moving, resizing, cloning, renaming, and deleting nodes, and for text (including text wrap and variable-font axes), fills and strokes (including OKLCH and Display P3), image fills, instance properties, and component properties
+  </Accordion>
+
+  <Accordion title="Import & Export" icon="file-import">
+    Move icons, images, web pages and other assets between your code and Figma.
+
+    - `figma_import_svg` — SVG markup, `.svg` files or a whole icon folder become editable vectors, icon components and variant sets (from file names such as `24/outline/arrow-left.svg`), with the icon color bound to a token. Re-importing updates icons in place, so instances follow. The AI can also write the SVG for a new icon or illustration and import it
+    - `figma_import_image` — PNG, JPEG and GIF as new image layers, or as the fill of layers you already have
+    - `figma_import_html` — a live page, your localhost dev server or an HTML string becomes editable frames at 1–4 viewport widths, with auto layout only where it reproduces the page, colors, spacing and type bound to your tokens, and a report of values with no matching token
+    - `figma_export_assets` — PNG, JPG, SVG and PDF renders, code-ready icon SVGs and original image files, written to a folder in your repo, returned inline, or as Figma-hosted links
+
+    Reading files and folders and writing export files are Local Mode only. Cloud Mode imports inline SVG markup and image data, exports inline or as links, and imports public web pages only.
+
+    [Full Import & Export Guide →](/import-export)
+  </Accordion>
+
+  <Accordion title="Code Connect" icon="plug">
+    Link your Figma library to your real code components, so Dev Mode and AI code generation use them instead of invented markup.
+
+    - `figma_generate_code_connect` — Code Connect files generated from your code component's real props (TypeScript types, `cva` variants, defaults, children, or a Web Components manifest), with value mapping such as `Size=Large` → `size="lg"`. Works on any plan, published or not
+    - `figma_get_code_connect_map` — The code component and a rendered snippet for each instance in a frame, to use before writing code from a design
+    - `figma_audit_code_connect` — Coverage and drift against the library, with a pass/fail status for CI
+    - `figma_preview_code_connect`, `figma_publish_code_connect`, `figma_unpublish_code_connect` — Figma-rendered snippets, publishing and unpublishing through your repo's own Code Connect CLI, after a dry run and your confirmation
+
+    Preview, publish and unpublish are Local Mode only. Cloud Mode generates, maps and audits from file contents you pass, and writes nothing.
+
+    [Full Code Connect Guide →](/code-connect)
   </Accordion>
 
   <Accordion title="Design-Code Parity & Documentation" icon="code-compare">
@@ -205,13 +253,16 @@ Real component data. Real token values. Real code that uses your actual design s
   </Accordion>
 
   <Accordion title="FigJam Boards" icon="note-sticky">
-    Create and read FigJam collaborative whiteboards. Build affinity maps, flowcharts, retrospective boards, and more.
+    Create and read FigJam collaborative whiteboards. Build affinity maps, flowcharts, retrospective boards, and whole diagrams from Mermaid that you can redraw in place and read back.
 
     - `figjam_create_sticky` / `figjam_create_stickies` — Single or batch sticky notes with 9 colors
     - `figjam_create_connector` — Connect nodes with labeled lines for flowcharts
     - `figjam_create_shape_with_text` — Diamonds, ellipses, and engineering shapes
     - `figjam_create_table` — Structured tables with cell data
     - `figjam_get_board_contents` / `figjam_get_connections` — Read everything on the board
+    - `figjam_generate_diagram` — Draw a whole diagram from Mermaid (flowchart, state, sequence, ER, gantt, architecture) or a JSON graph
+    - `figjam_replace_diagram` — Redraw a diagram in place, keeping what the team added
+    - `figjam_read_diagram` — Read a diagram or a hand-drawn board back as Mermaid
 
     [Full FigJam Guide →](/figjam)
   </Accordion>
@@ -246,12 +297,12 @@ Real component data. Real token values. Real code that uses your actual design s
 
 <Columns cols={3}>
   <Card title="NPX Setup (Recommended)" icon="bolt" href="/setup#-npx-setup-recommended">
-    **Full capabilities — 121 tools**
+    **Full capabilities — 158 tools**
 
     All tools including real-time monitoring. Requires Node.js and a Figma token.
   </Card>
   <Card title="Cloud Mode" icon="cloud-arrow-up" href="/setup#-cloud-mode-web-ai-clients">
-    **Web AI clients — 96 tools**
+    **Web AI clients — 127 tools**
 
     Full write access from Claude.ai, v0, Replit, or Lovable. Pair with a code — no Node.js needed.
   </Card>
@@ -314,7 +365,7 @@ Real component data. Real token values. Real code that uses your actual design s
     Real scenarios and workflows
   </Card>
   <Card title="All Tools" icon="wrench" href="/tools">
-    Complete reference for 121 tools
+    Complete reference for 158 tools
   </Card>
   <Card title="Troubleshooting" icon="circle-question" href="/troubleshooting">
     Common issues and solutions

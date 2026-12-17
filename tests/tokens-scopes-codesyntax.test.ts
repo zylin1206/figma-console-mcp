@@ -114,6 +114,7 @@ function makeMockConnector(state: ReturnType<typeof figmaState>) {
   return {
     calls,
     getVariablesFromPluginUI: async () => state,
+    getVariables: async () => state,
     executeCodeViaUI: async (script: string) => {
       if (script.includes("const plan = ")) {
         const plan = extractJson(script, "const plan = ");
@@ -163,7 +164,7 @@ function makeMockConnector(state: ReturnType<typeof figmaState>) {
 function captureImportHandler(connector: any) {
   const handlers: Record<string, any> = {};
   const fakeServer = {
-    tool: (name: string, _desc: string, _schema: any, cb: any) => {
+    registerTool: (name: string, __cfg: any, cb: any) => { const _desc = __cfg?.description ?? ""; const _schema = __cfg?.inputSchema?.shape ?? __cfg?.inputSchema; void _desc; void _schema;
       handlers[name] = cb;
     },
   } as any;

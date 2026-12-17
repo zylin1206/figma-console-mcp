@@ -112,7 +112,7 @@ export const TokensConfigSchema = z
     modes: z
       .object({
         /** e.g. { "Light": "light", "Dark": "dark" } */
-        map: z.record(z.string()).optional(),
+        map: z.record(z.string(), z.string()).optional(),
         /** Figma mode for imported tokens with no explicit mode (e.g. "Light"). */
         default: z.string().optional(),
       })

@@ -43,6 +43,39 @@ export function extractFileKey(url: string): string | null {
 }
 
 /**
+ * The browser URL of a file the Desktop Bridge reported. FigJam boards live
+ * under /board/ and Slides under /slides/; Design and Dev Mode files under
+ * /design/. extractFileKey() reads all of them back.
+ */
+export function figmaFileUrl(fileKey: string, fileName: string | undefined, editorType?: string): string {
+  const kind = editorType === 'figjam' ? 'board' : editorType === 'slides' ? 'slides' : 'design';
+  return `https://www.figma.com/${kind}/${fileKey}/${encodeURIComponent(fileName || 'Untitled')}`;
+}
+
+/**
+ * One figma_list_open_files entry. editorType is "figma" (Design), "figjam",
+ * "slides" or "dev": variable and library tools only work in Design files.
+ */
+export function openFileEntry(f: {
+  fileName: string;
+  fileKey: string | null;
+  currentPage?: string;
+  isActive: boolean;
+  connectedAt: number;
+  editorType?: string;
+}) {
+  return {
+    fileName: f.fileName,
+    fileKey: f.fileKey,
+    currentPage: f.currentPage,
+    isActive: f.isActive,
+    connectedAt: f.connectedAt,
+    editorType: f.editorType ?? 'figma',
+    url: f.fileKey ? figmaFileUrl(f.fileKey, f.fileName, f.editorType) : undefined,
+  };
+}
+
+/**
  * Normalize a node ID to Figma's canonical colon form.
  * URLs use dashes ("695-313") but the REST API keys response maps by colon
  * form ("695:313") — indexing a response with a dashed ID silently returns
@@ -130,6 +163,28 @@ export function withTimeout<T>(promise: Promise<T>, ms: number, label: string): 
  * Figma API Client
  * Makes authenticated requests to Figma REST API
  */
+/**
+ * The REST scope an endpoint needs (developers.figma.com/docs/rest-api/scopes),
+ * so a 403 can say which one a personal access token is missing.
+ */
+export function requiredScopeFor(method: string, url: string): string | null {
+  let path: string;
+  try {
+    path = new URL(url).pathname;
+  } catch {
+    return null;
+  }
+  const write = method.toUpperCase() !== 'GET';
+  if (/^\/v1\/files\/[^/]+\/comments/.test(path)) return write ? 'file_comments:write' : 'file_comments:read';
+  if (/^\/v1\/files\/[^/]+\/variables/.test(path)) return write ? 'file_variables:write' : 'file_variables:read';
+  if (/^\/v1\/files\/[^/]+\/versions$/.test(path)) return 'file_versions:read';
+  if (/^\/v1\/files\/[^/]+\/(components|component_sets|styles)$/.test(path)) return 'library_content:read';
+  if (/^\/v1\/(components|component_sets|styles)\//.test(path)) return 'library_assets:read';
+  if (path === '/v1/me') return 'current_user:read';
+  if (/^\/v1\/(files|images)\//.test(path)) return 'file_content:read';
+  return null;
+}
+
 export class FigmaAPI {
   private accessToken: string;
 
@@ -214,6 +269,15 @@ export class FigmaAPI {
       if (isAuthError) {
         message +=
           ' — Your Figma access token is expired or invalid. Generate a new personal access token at figma.com → Settings → Security → Personal access tokens, then update FIGMA_ACCESS_TOKEN in your MCP config. If Figma Desktop is open with the Desktop Bridge plugin running, most tools work without any REST token.';
+      } else if (response.status === 403) {
+        const method = (options.method || 'GET').toUpperCase();
+        const scope = requiredScopeFor(method, url);
+        if (scope) {
+          const path = new URL(url).pathname;
+          message += scope.startsWith('file_variables')
+            ? ` — ${method} ${path} needs the ${scope} scope, which Figma only grants on Enterprise plans. On other plans, open the Desktop Bridge plugin in Figma: variables are then read through it.`
+            : ` — ${method} ${path} needs the ${scope} scope. If your personal access token was created without it, generate a new one that includes it (figma.com → Settings → Security → Personal access tokens) and update FIGMA_ACCESS_TOKEN.`;
+        }
       } else if (response.status === 429) {
         message += ' Rate limited by Figma — wait a moment and retry.';
       }
@@ -327,6 +391,21 @@ export class FigmaAPI {
   }
 
   /**
+   * GET /v1/analytics/libraries/:file_key/{component|style|variable}/{actions|usages}
+   * Library analytics (Enterprise; token needs the library_analytics:read scope).
+   */
+  async getLibraryAnalytics(
+    fileKey: string,
+    asset: 'component' | 'style' | 'variable',
+    metric: 'actions' | 'usages',
+    params: { group_by: string; start_date?: string; end_date?: string; cursor?: string },
+  ): Promise<{ rows: any[]; next_page?: boolean; cursor?: string }> {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v) q.set(k, v);
+    return this.request(`/analytics/libraries/${fileKey}/${asset}/${metric}?${q.toString()}`);
+  }
+
+  /**
    * GET /v1/files/:file_key/styles
    * Get styles from a file
    */
@@ -435,6 +514,17 @@ export class FigmaAPI {
 		}
 
 		return response;
+	}
+
+	/**
+	 * GET /v1/files/:file_key/images
+	 * Download URLs for every image used in image fills, keyed by imageRef (the
+	 * same string as the plugin's imageHash). Figma says these URLs expire after
+	 * at most 14 days. Logs the file key only, like getImages.
+	 */
+	async getImageFills(fileKey: string): Promise<{ meta?: { images?: Record<string, string> } }> {
+		logger.info({ fileKey }, 'Fetching image fill URLs');
+		return this.request(`/files/${fileKey}/images`);
 	}
 
   /**
@@ -594,6 +684,9 @@ export function formatVariables(variablesData: any): {
       key: collection.key,
       modes: collection.modes,
       variableIds: collection.variableIds,
+      // REST lists the remote (library) collections and variables a file uses
+      // alongside its own; keep the flag so they aren't taken for local ones.
+      ...(collection.remote ? { remote: true } : {}),
       // Extended collections: keep what REST reports, so summaries and filters
       // can show overrides instead of an empty collection
       ...(collection.isExtension
@@ -617,6 +710,7 @@ export function formatVariables(variablesData: any): {
       variableCollectionId: variable.variableCollectionId,
       scopes: variable.scopes,
       description: variable.description,
+      ...(variable.remote ? { remote: true } : {}),
     })
   );
 

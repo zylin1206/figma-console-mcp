@@ -20,9 +20,9 @@
  */
 
 import { renderComposed, composedFallbackNote, num, referenceInExport } from "./composed-color.js";
-import { motionCssValue } from "./motion.js";
+import { renderGradient } from "./gradient.js";
 import type { Token, TokenDocument, TokenSet, TokenValue } from "../types.js";
-import { buildTokenIndex, referenceTargetPath } from "../alias-resolver.js";
+import { buildTokenIndex, opaqueLibraryId, referenceTargetPath } from "../alias-resolver.js";
 import type { FormatOptions, FormatResult } from "./index.js";
 
 export function formatCssVars(
@@ -243,10 +243,8 @@ function emitTokenLines(
     // live in this file's variable set. Emit a clear comment that names
     // the original library variable ID instead, so the user can decide
     // how to handle it (manual literal, library import, etc.).
-    const bareRef = value.reference.replace(/^\{|\}$/g, "");
-    const libMatch = bareRef.match(/^__library:(.+)$/);
-    if (libMatch || bareRef === "unknown") {
-      const originalId = libMatch ? libMatch[1] : "unknown";
+    const originalId = opaqueLibraryId(value.reference);
+    if (originalId) {
       warnings.push(
         `Skipped ${token.path.join(".")} in CSS — references cross-library variable ${originalId}.`,
       );
@@ -294,6 +292,12 @@ function emitTokenLines(
     }
     return;
   }
+  if (token.type === "gradient" && typeof value.literal === "object") {
+    const g = renderGradient(value.literal);
+    if ("css" in g) out.push(`  ${cssName}: ${g.css};`);
+    else warnings.push(`Skipped ${token.path.join(".")} in CSS — ${g.skip}.`);
+    return;
+  }
 
   // Primitives.
   out.push(`  ${cssName}: ${formatCssValue(value.literal, token.type)};`);
@@ -328,8 +332,6 @@ function pathToCssName(path: string[]): string {
  *   - Booleans render as their string form.
  */
 function formatCssValue(value: unknown, type: string): string {
-  const motion = motionCssValue(value, type);
-  if (motion !== null) return motion;
   if (typeof value === "number") {
     if (type === "dimension") return `${value}px`;
     return String(value);

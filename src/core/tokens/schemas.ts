@@ -105,6 +105,12 @@ export const ExportTokensInputSchema = z.object({
     .describe(
       "If true, alias references are resolved to literal values in the output. Default is false for JSON formats (preserves alias semantics) and true for CSS/SCSS/Tailwind/etc. (which can't natively express aliases).",
     ),
+  libraryTokens: z
+    .enum(["include", "skip"])
+    .optional()
+    .describe(
+      "Variables from other libraries that this file's variables alias into (e.g. a primitives library behind a theme). 'include' (default): read them through the Desktop Bridge so references resolve — single-file DTCG carries them as library-flagged sets (never created on import), DTCG split by mode or collection keeps opaque library references, and other formats write the referenced value per mode; anything unresolvable is skipped with a comment, along with the tokens that alias it. 'skip': leave them unresolved (DTCG keeps an opaque library reference; other formats skip those tokens, and the tokens that alias them). If the read fails, the export behaves as 'skip' and says so in warnings.",
+    ),
   splitByMode: z
     .boolean()
     .optional()
@@ -177,13 +183,13 @@ export const ImportTokensInputSchema = z
       "How to apply changes. 'merge' (default) diffs against current Figma state and applies only deltas, preserving Figma-only variables. 'replace' wipes the target collections and rewrites. 'dry-run' computes the diff and reports without touching Figma.",
     ),
     collectionMapping: z
-      .record(z.string())
+      .record(z.string(), z.string())
       .optional()
       .describe(
         "Map input token set names to Figma collection names. Example: {'primitives': 'Primitive Tokens'}. A key may be the set name or its slug; set-qualified references ({primitives.color.blue}) follow the rename. When omitted, set names map 1:1 to collection names.",
       ),
     modeMapping: z
-      .record(z.string())
+      .record(z.string(), z.string())
       .optional()
       .describe(
         "Map input mode names to Figma mode names. Useful when source uses 'light'/'dark' and Figma uses 'Light'/'Dark', or a single-mode file (read as mode 'Default') targets a collection whose mode is named otherwise: {'Default': 'Mode 1'}. When omitted, tokens.config.json's modes.map applies in reverse; otherwise names map 1:1.",

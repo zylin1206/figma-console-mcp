@@ -37,9 +37,9 @@
  */
 
 import { renderComposed, composedFallbackNote, num, referenceInExport } from "./composed-color.js";
-import { motionCssValue } from "./motion.js";
+import { renderGradient } from "./gradient.js";
 import type { Token, TokenDocument, TokenSet, TokenValue } from "../types.js";
-import { buildTokenIndex, referenceTargetPath } from "../alias-resolver.js";
+import { bareReference, buildTokenIndex, opaqueLibraryId, referenceTargetPath } from "../alias-resolver.js";
 import type { FormatOptions, FormatResult } from "./index.js";
 
 export function formatTailwindV4(
@@ -220,10 +220,8 @@ function emitTailwindTokenLines(
 
   if (value.reference) {
     // Cross-library alias: skip with a comment.
-    const bareRef = value.reference.replace(/^\{|\}$/g, "");
-    const libMatch = bareRef.match(/^__library:(.+)$/);
-    if (libMatch || bareRef === "unknown") {
-      const originalId = libMatch ? libMatch[1] : "unknown";
+    const originalId = opaqueLibraryId(value.reference);
+    if (originalId) {
       warnings.push(
         `Skipped ${token.path.join(".")} in Tailwind v4 — references cross-library variable ${originalId}.`,
       );
@@ -247,7 +245,7 @@ function emitTailwindTokenLines(
     return;
   }
 
-  // Composite tokens: typography expands, shadow renders as CSS string.
+  // Composite tokens: typography expands, shadow and gradient render as CSS strings.
   if (token.type === "typography" && typeof value.literal === "object") {
     const t = value.literal as Record<string, unknown>;
     for (const subField of ["fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing"]) {
@@ -260,6 +258,12 @@ function emitTailwindTokenLines(
   if (token.type === "shadow" && typeof value.literal === "object") {
     const css = renderShadow(value.literal);
     if (css) out.push(`  ${cssName}: ${css};`);
+    return;
+  }
+  if (token.type === "gradient" && typeof value.literal === "object") {
+    const g = renderGradient(value.literal);
+    if ("css" in g) out.push(`  ${cssName}: ${g.css};`);
+    else warnings.push(`Skipped ${token.path.join(".")} in Tailwind v4 — ${g.skip}.`);
     return;
   }
 
@@ -349,8 +353,6 @@ function kebab(s: string): string {
 }
 
 function formatValue(value: unknown, type: string): string {
-  const motion = motionCssValue(value, type);
-  if (motion !== null) return motion;
   if (typeof value === "number") {
     if (type === "dimension") return `${value}px`;
     return String(value);
@@ -402,6 +404,6 @@ function withPx(v: unknown): string {
 
 /** The token a reference points at (set-qualified or bare), if it's in the index. */
 function lookupTarget(reference: string, tokenIndex: Map<string, Token>): Token | undefined {
-  const bare = reference.replace(/^\{|\}$/g, "");
+  const bare = bareReference(reference);
   return tokenIndex.get(bare);
 }

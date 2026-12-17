@@ -7,7 +7,7 @@
  *   - ALIAS-TARGET UPDATES: references written as { type: "VARIABLE_ALIAS",
  *     id } when resolvable to an existing or just-created variable.
  *   - DELETE: strictly gated behind strategy "replace"; merge reports only.
- *   - TIMING/EASING create and value conversion (seconds, MotionEasing).
+ *   - TIMING/EASING create skip (Plugin API hard constraint).
  *   - Per-item error isolation (partial-success semantics).
  *
  * The Desktop Bridge connector is mocked; scripts sent to executeCodeViaUI
@@ -101,6 +101,7 @@ function makeMockConnector(
   return {
     calls,
     getVariablesFromPluginUI: async () => state,
+    getVariables: async () => state,
     executeCodeViaUI: async (script: string) => {
       if (script.includes("const plan = ")) {
         const plan = extractJson(script, "const plan = ");
@@ -165,7 +166,7 @@ function makeMockConnector(
 function captureImportHandler(connector: any) {
   const handlers: Record<string, any> = {};
   const fakeServer = {
-    tool: (name: string, _desc: string, _schema: any, cb: any) => {
+    registerTool: (name: string, __cfg: any, cb: any) => { const _desc = __cfg?.description ?? ""; const _schema = __cfg?.inputSchema?.shape ?? __cfg?.inputSchema; void _desc; void _schema;
       handlers[name] = cb;
     },
   } as any;
@@ -292,7 +293,7 @@ describe("import apply phase — buildCreatePlan", () => {
     expect(warnings.join("\n")).toContain('mode not found in existing Figma collection "Theme"');
   });
 
-  it("creates TIMING and EASING variables (writable since Plugin API Update 133)", () => {
+  it("creates TIMING/EASING variables with Figma-native values (seconds, MotionEasing, springs)", () => {
     const codeDoc = codeDocWith({
       setName: "Motion",
       entries: [
@@ -311,8 +312,21 @@ describe("import apply phase — buildCreatePlan", () => {
           values: { Default: { literal: [0.4, 0, 0.2, 1] } },
         },
         {
-          // A recorded FLOAT must create as FLOAT even though its token
-          // type is duration (inferFigmaResolvedType maps duration → TIMING).
+          // Spring easing: the exported fallback bezier is ignored in favour
+          // of the exact spring kept in $extensions.
+          path: ["easing", "bouncy"],
+          type: "cubicBezier",
+          values: { Default: { literal: [0.25, 0.1, 0.25, 1] } },
+          extensions: {
+            "figma-console-mcp": {
+              figmaResolvedType: "EASING",
+              spring: { Default: { easingType: "BOUNCY", bounce: 0.6938 } },
+            },
+          },
+        },
+        {
+          // A recorded FLOAT must create as FLOAT even though the token
+          // type is duration (inferFigmaResolvedType alone would say TIMING).
           path: ["delay", "short"],
           type: "duration",
           values: { Default: { literal: 200 } },
@@ -325,6 +339,7 @@ describe("import apply phase — buildCreatePlan", () => {
     const toCreate = [
       { path: "Motion::duration.quick" },
       { path: "Motion::easing.standard" },
+      { path: "Motion::easing.bouncy" },
       { path: "Motion::delay.short" },
     ];
     const warnings: string[] = [];
@@ -338,43 +353,23 @@ describe("import apply phase — buildCreatePlan", () => {
 
     const planned = plan.newCollections[0]?.variables ?? [];
     const byKey = Object.fromEntries(planned.map((v) => [v.key, v]));
-    expect(byKey["Motion::duration.quick"]).toMatchObject({ resolvedType: "TIMING", values: [{ kind: "literal", value: 0.3 }] });
-    expect(byKey["Motion::easing.standard"]).toMatchObject({
-      resolvedType: "EASING",
-      values: [{ kind: "literal", value: { type: "CUSTOM_CUBIC_BEZIER", easingFunctionCubicBezier: { x1: 0.4, y1: 0, x2: 0.2, y2: 1 } } }],
+    expect(Object.keys(byKey).sort()).toEqual([
+      "Motion::delay.short",
+      "Motion::duration.quick",
+      "Motion::easing.bouncy",
+      "Motion::easing.standard",
+    ]);
+    const literal = (key: string) => (byKey[key].values[0] as { value: unknown }).value;
+    expect(byKey["Motion::duration.quick"].resolvedType).toBe("TIMING");
+    expect(literal("Motion::duration.quick")).toBe(0.3); // 300ms → seconds
+    expect(byKey["Motion::easing.standard"].resolvedType).toBe("EASING");
+    expect(literal("Motion::easing.standard")).toEqual({
+      type: "CUSTOM_CUBIC_BEZIER",
+      easingFunctionCubicBezier: { x1: 0.4, y1: 0, x2: 0.2, y2: 1 },
     });
-    expect(byKey["Motion::delay.short"]).toMatchObject({ resolvedType: "FLOAT", values: [{ kind: "literal", value: 200 }] });
+    expect(literal("Motion::easing.bouncy")).toEqual({ type: "BOUNCY", easingFunctionSpring: { bounce: 0.6938 } });
+    expect(byKey["Motion::delay.short"].resolvedType).toBe("FLOAT");
     expect(warnings).toEqual([]);
-  });
-
-  describe("tokenValueToFigma: motion values", () => {
-    it("TIMING takes milliseconds or seconds and writes seconds", () => {
-      expect(tokenValueToFigma({ literal: { value: 300, unit: "ms" } }, "TIMING")).toEqual({ kind: "value", value: 0.3 });
-      expect(tokenValueToFigma({ literal: { value: 0.5, unit: "s" } }, "TIMING")).toEqual({ kind: "value", value: 0.5 });
-      expect(tokenValueToFigma({ literal: "0.25s" }, "TIMING")).toEqual({ kind: "value", value: 0.25 });
-      expect(tokenValueToFigma({ literal: "150ms" }, "TIMING")).toEqual({ kind: "value", value: 0.15 });
-      expect(tokenValueToFigma({ literal: "fast" }, "TIMING").kind).toBe("skip-invalid");
-    });
-
-    it("EASING restores a preset or spring while $value is what export emitted", () => {
-      const preset = { type: "EASE_OUT", easingFunctionCubicBezier: { x1: 0, y1: 0, x2: 0.58, y2: 1 } };
-      expect(tokenValueToFigma({ literal: [0, 0, 0.58, 1] }, "EASING", preset)).toEqual({ kind: "value", value: { type: "EASE_OUT" } });
-
-      const spring = { type: "CUSTOM_SPRING", easingFunctionSpring: { bounce: 0.6 } };
-      expect(tokenValueToFigma({ literal: [0.25, 0.1, 0.25, 1] }, "EASING", spring)).toEqual({
-        kind: "value",
-        value: { type: "CUSTOM_SPRING", easingFunctionSpring: { bounce: 0.6 } },
-      });
-    });
-
-    it("EASING writes an edited $value as a custom curve, and rejects a non-curve", () => {
-      const preset = { type: "EASE_OUT", easingFunctionCubicBezier: { x1: 0, y1: 0, x2: 0.58, y2: 1 } };
-      expect(tokenValueToFigma({ literal: [0.4, 0, 0.2, 1] }, "EASING", preset)).toEqual({
-        kind: "value",
-        value: { type: "CUSTOM_CUBIC_BEZIER", easingFunctionCubicBezier: { x1: 0.4, y1: 0, x2: 0.2, y2: 1 } },
-      });
-      expect(tokenValueToFigma({ literal: "ease-in" }, "EASING").kind).toBe("skip-invalid");
-    });
   });
 
   it("resolves aliases: existing target → alias, within-batch target → alias-pending, unresolvable → warning", () => {
@@ -989,7 +984,7 @@ describe("applyModeMapping", () => {
               "figma-console-mcp": {
                 primaryMode: "light",
                 lastSyncedValue: { light: { literal: [0, 0, 0.58, 1] } },
-                easing: { light: { type: "EASE_OUT" }, dark: { type: "EASE_OUT" } },
+                spring: { light: { easingType: "BOUNCY", bounce: 0.5 }, dark: { easingType: "BOUNCY", bounce: 0.5 } },
               },
             },
           },
@@ -1007,7 +1002,7 @@ describe("applyModeMapping", () => {
     expect(Object.keys(set.tokens[0].values)).toEqual(["Light", "dark"]);
     expect(ext.primaryMode).toBe("Light");
     expect(Object.keys(ext.lastSyncedValue)).toEqual(["Light"]);
-    expect(Object.keys(ext.easing)).toEqual(["Light", "dark"]);
+    expect(Object.keys(ext.spring)).toEqual(["Light", "dark"]);
     expect(warnings).toEqual([]);
   });
 

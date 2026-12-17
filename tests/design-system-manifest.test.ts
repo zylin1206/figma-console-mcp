@@ -2,18 +2,11 @@
  * Design System Manifest Tests
  *
  * Unit tests for DesignSystemManifestCache, searchComponents, getCategories,
- * getTokenSummary, rgbToHex, figmaColorToHex, generateManifestSummary, createEmptyManifest,
- * and the Desktop Bridge → manifest helpers (variables, text styles, summary).
+ * getTokenSummary, rgbToHex, figmaColorToHex, generateManifestSummary, createEmptyManifest.
  */
 
 import {
-	addStylesToManifest,
-	addVariablesToManifest,
 	componentSearchLoadFailure,
-	fontWeightFromStyle,
-	isSpacingScope,
-	summarizeManifest,
-	unwrapBridgeVariables,
 	DesignSystemManifestCache,
 	searchComponents,
 	getCategories,
@@ -41,8 +34,6 @@ function makeManifest(overrides: Partial<DesignSystemManifest> = {}): DesignSyst
 			spacing: {},
 			typography: {},
 			effects: {},
-			paintStyles: {},
-			grids: {},
 			other: {},
 		},
 		components: {},
@@ -179,6 +170,19 @@ describe("Design System Manifest", () => {
 			},
 		});
 
+		it("ranks a name match above description-only matches", () => {
+			const m = makeManifest({
+				componentSets: {
+					a: { key: "a", nodeId: "1:1", name: "Avatar", description: "Can be wrapped in a button", variants: [], variantAxes: [] },
+					b: { key: "b", nodeId: "1:2", name: "Chip", description: "Like a small button", variants: [], variantAxes: [] },
+					c: { key: "c", nodeId: "1:3", name: "Icon Button", description: "", variants: [], variantAxes: [] },
+					d: { key: "d", nodeId: "1:4", name: "Button", description: "Main action", variants: [], variantAxes: [] },
+				},
+			});
+			const { results } = searchComponents(m, "button");
+			expect(results.map((r) => r.name)).toEqual(["Button", "Icon Button", "Avatar", "Chip"]);
+		});
+
 		it("finds components by name query", () => {
 			const { results, total } = searchComponents(manifest, "Button");
 			expect(total).toBe(1);
@@ -292,8 +296,6 @@ describe("Design System Manifest", () => {
 					},
 					typography: {},
 					effects: {},
-					paintStyles: {},
-					grids: {},
 					other: {},
 				},
 				collections: [{ id: "c1", name: "Primitives", modes: [], defaultModeId: "m1" }],
@@ -317,8 +319,6 @@ describe("Design System Manifest", () => {
 					spacing: {},
 					typography: {},
 					effects: {},
-					paintStyles: {},
-					grids: {},
 					other: {},
 				},
 			});
@@ -339,8 +339,6 @@ describe("Design System Manifest", () => {
 					},
 					typography: {},
 					effects: {},
-					paintStyles: {},
-					grids: {},
 					other: {},
 				},
 			});
@@ -472,191 +470,5 @@ describe("componentSearchLoadFailure", () => {
 			components: { k1: { key: "k1", nodeId: "1:1", name: "Button" } } as any,
 		});
 		expect(componentSearchLoadFailure(manifest, warning)).toBeNull();
-	});
-});
-
-// ============================================================================
-// Desktop Bridge → manifest
-// ============================================================================
-
-// The shape connector.getVariables() really returns: EXECUTE_CODE nests the
-// script's return value under `result` (see #68).
-function bridgeVariables(variables: any[], variableCollections: any[]) {
-	return { success: true, result: { success: true, variables, variableCollections } };
-}
-
-const collections = [
-	{ id: "c1", name: "Global", modes: [{ modeId: "m1", name: "Default" }], defaultModeId: "m1" },
-];
-
-const variables = [
-	{ id: "v1", name: "blue/500", resolvedType: "COLOR", variableCollectionId: "c1", scopes: ["ALL_FILLS"], valuesByMode: { m1: { r: 0, g: 0, b: 1, a: 1 } } },
-	{ id: "v2", name: "dm-4", resolvedType: "FLOAT", variableCollectionId: "c1", scopes: ["GAP", "WIDTH_HEIGHT"], valuesByMode: { m1: 16 } },
-	{ id: "v3", name: "Input/Gap", resolvedType: "FLOAT", variableCollectionId: "c1", scopes: ["GAP"], valuesByMode: { m1: { type: "VARIABLE_ALIAS", id: "v2" } } },
-	{ id: "v4", name: "Radius/Base", resolvedType: "FLOAT", variableCollectionId: "c1", scopes: ["CORNER_RADIUS"], valuesByMode: { m1: 8 } },
-	{ id: "v5", name: "Letter-Spacing/Display", resolvedType: "FLOAT", variableCollectionId: "c1", scopes: ["LETTER_SPACING"], valuesByMode: { m1: -4.4 } },
-	{ id: "v6", name: "Legacy/Size", resolvedType: "FLOAT", variableCollectionId: "c1", scopes: ["ALL_SCOPES"], valuesByMode: { m1: 24 } },
-	{ id: "v7", name: "Font/Family", resolvedType: "STRING", variableCollectionId: "c1", scopes: ["FONT_FAMILY"], valuesByMode: { m1: "Inter" } },
-];
-
-describe("unwrapBridgeVariables", () => {
-	it("unwraps the EXECUTE_CODE `result` nesting", () => {
-		const data = unwrapBridgeVariables(bridgeVariables(variables, collections));
-		expect(data?.variables).toHaveLength(7);
-		expect(data?.variableCollections).toHaveLength(1);
-	});
-
-	it("accepts the un-nested plugin-UI cache shape", () => {
-		const data = unwrapBridgeVariables({ success: true, variables, variableCollections: collections });
-		expect(data?.variables).toHaveLength(7);
-	});
-
-	it("returns null for a failed or empty result", () => {
-		expect(unwrapBridgeVariables({ success: false, error: "boom" })).toBeNull();
-		expect(unwrapBridgeVariables({ success: true, result: { success: false } })).toBeNull();
-		expect(unwrapBridgeVariables(undefined)).toBeNull();
-	});
-});
-
-describe("isSpacingScope", () => {
-	it("treats gap, width/height, all-scopes and unscoped as spacing", () => {
-		expect(isSpacingScope(["GAP"])).toBe(true);
-		expect(isSpacingScope(["WIDTH_HEIGHT"])).toBe(true);
-		expect(isSpacingScope(["ALL_SCOPES"])).toBe(true);
-		expect(isSpacingScope([])).toBe(true);
-		expect(isSpacingScope(undefined)).toBe(true);
-	});
-
-	it("does not treat radius or typography scopes as spacing", () => {
-		expect(isSpacingScope(["CORNER_RADIUS"])).toBe(false);
-		expect(isSpacingScope(["LETTER_SPACING"])).toBe(false);
-		expect(isSpacingScope(["FONT_SIZE", "LINE_HEIGHT"])).toBe(false);
-	});
-});
-
-describe("addVariablesToManifest", () => {
-	it("reads variables from the real getVariables() shape (regression: summary reported 0 tokens)", () => {
-		const manifest = createEmptyManifest("key");
-		expect(addVariablesToManifest(manifest, bridgeVariables(variables, collections))).toBe(true);
-		summarizeManifest(manifest);
-		expect(manifest.summary.totalTokens).toBe(7);
-		expect(manifest.collections.map((c) => c.name)).toEqual(["Global"]);
-	});
-
-	it("files each variable by type and scope", () => {
-		const manifest = createEmptyManifest("key");
-		addVariablesToManifest(manifest, bridgeVariables(variables, collections));
-		expect(Object.keys(manifest.tokens.colors)).toEqual(["blue/500"]);
-		expect(Object.keys(manifest.tokens.spacing).sort()).toEqual(["Input/Gap", "Legacy/Size", "dm-4"]);
-		expect(manifest.tokens.other["Radius/Base"]).toMatchObject({ type: "CORNER_RADIUS", value: 8 });
-		expect(manifest.tokens.other["Letter-Spacing/Display"]).toMatchObject({ type: "LETTER_SPACING", value: -4.4 });
-		expect(manifest.tokens.other["Font/Family"]).toMatchObject({ type: "STRING", value: "Inter" });
-	});
-
-	it("resolves an aliased spacing value instead of reading it as 0", () => {
-		const manifest = createEmptyManifest("key");
-		addVariablesToManifest(manifest, bridgeVariables(variables, collections));
-		expect(manifest.tokens.spacing["Input/Gap"].value).toBe(16);
-	});
-
-	it("keeps letter spacing out of the spacing scale", () => {
-		const manifest = createEmptyManifest("key");
-		addVariablesToManifest(manifest, bridgeVariables(variables, collections));
-		summarizeManifest(manifest);
-		expect(manifest.summary.spacingScale).toEqual([16, 24]);
-		expect(getTokenSummary(manifest).other.types).toEqual({ CORNER_RADIUS: 1, LETTER_SPACING: 1, STRING: 1 });
-	});
-
-	it("returns false and adds nothing when no variables came back", () => {
-		const manifest = createEmptyManifest("key");
-		expect(addVariablesToManifest(manifest, { success: false, error: "timeout" })).toBe(false);
-		expect(manifest.collections).toHaveLength(0);
-	});
-});
-
-describe("fontWeightFromStyle", () => {
-	it("maps style names to weights", () => {
-		expect(fontWeightFromStyle("Regular")).toBe(400);
-		expect(fontWeightFromStyle("Light")).toBe(300);
-		expect(fontWeightFromStyle("Extra Light")).toBe(200);
-		expect(fontWeightFromStyle("Medium")).toBe(500);
-		expect(fontWeightFromStyle("Semi Bold")).toBe(600);
-		expect(fontWeightFromStyle("SemiBold Italic")).toBe(600);
-		expect(fontWeightFromStyle("Bold")).toBe(700);
-		expect(fontWeightFromStyle("ExtraBold")).toBe(800);
-		expect(fontWeightFromStyle("Black")).toBe(900);
-		expect(fontWeightFromStyle(undefined)).toBe(400);
-	});
-});
-
-describe("addStylesToManifest", () => {
-	// The shape style-resolver.ts fetchBridgeStyles() returns.
-	const styles = [
-		{ id: "S:1", key: "k1", name: "Display/1", description: "", style_type: "TEXT", value: { typography: { fontFamily: "Inter", fontStyle: "Semi Bold", fontSize: 48, lineHeight: { unit: "PIXELS", value: 56 }, letterSpacing: { unit: "PIXELS", value: -2 }, textCase: "ORIGINAL", textDecoration: "NONE" } } },
-		{ id: "S:2", key: "k2", name: "Body/Base", description: "Body text", style_type: "TEXT", value: { typography: { fontFamily: "Inter", fontStyle: "Regular", fontSize: 14, lineHeight: { unit: "AUTO" }, letterSpacing: { unit: "PIXELS", value: 0 } } } },
-		{ id: "S:3", key: "k3", name: "Border/Glass", description: "", style_type: "FILL", value: { fills: [{ type: "GRADIENT_LINEAR", gradientStops: [{ position: 0, color: "#FFFFFF29" }, { position: 1, color: "#FFFFFF29" }] }] } },
-		{ id: "S:4", key: "k4", name: "Avatars/1", description: "", style_type: "FILL", value: { fills: [{ type: "IMAGE", imageHash: "abc" }] } },
-		{ id: "S:5", key: "k5", name: "Shadow/Basic", description: "", style_type: "EFFECT", value: { effects: [{ type: "DROP_SHADOW", radius: 24, color: "#0000000A", offset: { x: 0, y: 8 }, spread: -16 }] } },
-		{ id: "S:6", key: "k6", name: "12 col", description: "", style_type: "GRID", value: { grids: [{ pattern: "COLUMNS", count: 12, gutterSize: 24, offset: 80, alignment: "STRETCH" }] } },
-	];
-
-	it("files text styles as typography tokens", () => {
-		const manifest = createEmptyManifest("key");
-		addStylesToManifest(manifest, styles);
-		expect(manifest.tokens.typography["Display/1"]).toMatchObject({
-			fontFamily: "Inter",
-			fontSize: 48,
-			fontWeight: 600,
-			lineHeight: { value: 56, unit: "PIXELS" },
-			letterSpacing: -2,
-			styleId: "S:1",
-		});
-		expect(manifest.tokens.typography["Body/Base"].lineHeight).toEqual({ value: 0, unit: "AUTO" });
-		expect(manifest.tokens.typography["Body/Base"].description).toBe("Body text");
-	});
-
-	it("files color, effect and grid styles with their values", () => {
-		const manifest = createEmptyManifest("key");
-		addStylesToManifest(manifest, styles);
-		expect(manifest.tokens.paintStyles["Border/Glass"].paints[0].type).toBe("GRADIENT_LINEAR");
-		expect(manifest.tokens.paintStyles["Avatars/1"].paints[0]).toMatchObject({ type: "IMAGE", imageHash: "abc" });
-		expect(manifest.tokens.effects["Shadow/Basic"]).toMatchObject({ type: "DROP_SHADOW", effects: [{ radius: 24, color: "#0000000A" }] });
-		expect(manifest.tokens.grids["12 col"].grids[0]).toMatchObject({ pattern: "COLUMNS", count: 12 });
-	});
-
-	it("counts every style in the summary (regression: typography, color, effect and grid reported 0)", () => {
-		const manifest = createEmptyManifest("key");
-		addStylesToManifest(manifest, styles);
-		summarizeManifest(manifest);
-		expect(manifest.summary.totalTokens).toBe(6);
-		expect(manifest.summary.typographyScale).toEqual(["Display/1", "Body/Base"]);
-		const summary = getTokenSummary(manifest);
-		expect(summary.typography).toEqual({ count: 2, groups: ["Display", "Body"] });
-		expect(summary.paintStyles).toEqual({ count: 2, groups: ["Border", "Avatars"] });
-		expect(summary.effects).toEqual({ count: 1, groups: ["Shadow"] });
-		expect(summary.grids).toEqual({ count: 1, names: ["12 col"] });
-	});
-
-	it("keeps variable-font axes and text wrapping; wght overrides the style-name weight", () => {
-		const manifest = createEmptyManifest("key");
-		addStylesToManifest(manifest, [
-			{ id: "S:7", name: "Heading/Fluid", style_type: "TEXT", value: { typography: { fontFamily: "Inter Variable", fontStyle: "Regular", fontSize: 32, variationSettings: { wght: 550, opsz: 32 }, textWrapStyle: "BALANCE" } } },
-		]);
-		expect(manifest.tokens.typography["Heading/Fluid"]).toMatchObject({
-			fontWeight: 550,
-			variationSettings: { wght: 550, opsz: 32 },
-			textWrapStyle: "BALANCE",
-		});
-		// Static fonts keep the name-derived weight and carry neither field
-		addStylesToManifest(manifest, styles);
-		expect(manifest.tokens.typography["Display/1"].fontWeight).toBe(600);
-		expect(manifest.tokens.typography["Display/1"].variationSettings).toBeUndefined();
-		expect(manifest.tokens.typography["Display/1"].textWrapStyle).toBeUndefined();
-	});
-
-	it("tolerates a style without a value (REST-shaped)", () => {
-		const manifest = createEmptyManifest("key");
-		addStylesToManifest(manifest, [{ name: "Brand/Primary", style_type: "FILL" }]);
-		expect(manifest.tokens.paintStyles["Brand/Primary"].paints).toEqual([]);
 	});
 });

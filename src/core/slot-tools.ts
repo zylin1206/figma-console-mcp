@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createChildLogger } from "./logger.js";
 
@@ -17,9 +17,21 @@ const SLOT_CHILD_NODE_TYPES = [
 ] as const;
 
 const preferredValueSchema = z.object({
-	type: z.enum(["COMPONENT", "COMPONENT_SET"]).describe("Type of preferred value"),
+	type: z
+		.enum(["COMPONENT", "COMPONENT_SET"])
+		.describe("Type of preferred value"),
 	key: z.string().describe("Component or component set key"),
 });
+
+const fileKeySchema = z
+	.string()
+	.optional()
+	.describe(
+		"Local Mode: run in this open file (see figma_list_open_files) without changing the active file.",
+	);
+
+const FILE_KEY_DOC =
+	"\n\n**MULTI-FILE (Local Mode only):** Pass fileKey to run this against a specific connected file without switching the active file/target lock (see figma_list_open_files). Does not change the active file or target lock. Cloud Mode pairs with a single plugin instance and rejects fileKey.";
 
 /**
  * Register MCP tools for Figma Slots (open beta).
@@ -29,39 +41,38 @@ export function registerSlotTools(
 	server: McpServer,
 	getDesktopConnector: () => Promise<any>,
 ): void {
-	server.tool(
+	server.registerTool(
 		"figma_create_slot",
-		`Create a SlotNode inside a component using createSlot(). Automatically creates a linked SLOT component property named after the slot (renaming the slot renames the property). Slots are freeform drop zones for instance content — more flexible than INSTANCE_SWAP. Works on standalone COMPONENTs and variant COMPONENTs inside a COMPONENT_SET (call once per variant). GRID layout is not allowed on slots. Requires Desktop Bridge.`,
 		{
-			nodeId: z
-				.string()
-				.describe("The COMPONENT node ID to add a slot to"),
-			name: z
-				.string()
-				.optional()
-				.describe("Slot layer name (e.g. 'Content', 'Footer')"),
-			width: z
-				.number()
-				.optional()
-				.describe("Initial slot width in pixels"),
-			height: z
-				.number()
-				.optional()
-				.describe("Initial slot height in pixels"),
-			layoutMode: z
-				.enum(SLOT_LAYOUT_MODES)
-				.optional()
-				.describe("Auto-layout mode for the slot (GRID is not supported)"),
+			description: `Create a SlotNode inside a component using createSlot(). Automatically creates a linked SLOT component property named after the slot (renaming the slot renames the property). Slots are freeform drop zones for instance content — more flexible than INSTANCE_SWAP. Works on standalone COMPONENTs and variant COMPONENTs inside a COMPONENT_SET (call once per variant). GRID layout is not allowed on slots. Requires Desktop Bridge.${FILE_KEY_DOC}`,
+			inputSchema: z.object({
+				nodeId: z.string().describe("The COMPONENT node ID to add a slot to"),
+				name: z
+					.string()
+					.optional()
+					.describe("Slot layer name (e.g. 'Content', 'Footer')"),
+				width: z.number().optional().describe("Initial slot width in pixels"),
+				height: z.number().optional().describe("Initial slot height in pixels"),
+				layoutMode: z
+					.enum(SLOT_LAYOUT_MODES)
+					.optional()
+					.describe("Auto-layout mode for the slot (GRID is not supported)"),
+				fileKey: fileKeySchema,
+			}),
 		},
-		async ({ nodeId, name, width, height, layoutMode }) => {
+		async ({ nodeId, name, width, height, layoutMode, fileKey }) => {
 			try {
 				const connector = await getDesktopConnector();
-				const result = await connector.createSlot(nodeId, {
-					name,
-					width,
-					height,
-					layoutMode,
-				});
+				const result = await connector.createSlot(
+					nodeId,
+					{
+						name,
+						width,
+						height,
+						layoutMode,
+					},
+					fileKey,
+				);
 
 				if (!result.success) {
 					throw new Error(result.error || "Failed to create slot");
@@ -97,18 +108,21 @@ export function registerSlotTools(
 		},
 	);
 
-	server.tool(
+	server.registerTool(
 		"figma_get_slots",
-		`List SlotNode children on a component, component set, or instance. Returns slot IDs, names, property keys, dimensions, and current child nodes. Use on instances before figma_append_to_slot to discover slot names/IDs.`,
 		{
-			nodeId: z
-				.string()
-				.describe("COMPONENT, COMPONENT_SET, or INSTANCE node ID"),
+			description: `List SlotNode children on a component, component set, or instance. Returns slot IDs, names, property keys, dimensions, and current child nodes. Use on instances before figma_append_to_slot to discover slot names/IDs.${FILE_KEY_DOC}`,
+			inputSchema: z.object({
+				nodeId: z
+					.string()
+					.describe("COMPONENT, COMPONENT_SET, or INSTANCE node ID"),
+				fileKey: fileKeySchema,
+			}),
 		},
-		async ({ nodeId }) => {
+		async ({ nodeId, fileKey }) => {
 			try {
 				const connector = await getDesktopConnector();
-				const result = await connector.getSlots(nodeId);
+				const result = await connector.getSlots(nodeId, fileKey);
 
 				if (!result.success) {
 					throw new Error(result.error || "Failed to get slots");
@@ -140,44 +154,49 @@ export function registerSlotTools(
 		},
 	);
 
-	server.tool(
+	server.registerTool(
 		"figma_append_to_slot",
-		`Add content to a slot on a component instance. Clones sourceNodeId into the slot, or creates a new node (nodeType). SLOT content cannot be set via figma_set_instance_properties — use this tool instead. Widgets, stickies, and raw ComponentNodes cannot be appended to slots.`,
 		{
-			slotId: z
-				.string()
-				.optional()
-				.describe("Direct SlotNode ID (from figma_get_slots)"),
-			instanceId: z
-				.string()
-				.optional()
-				.describe("Instance ID — use with slotName when slotId is unknown"),
-			slotName: z
-				.string()
-				.optional()
-				.describe("Slot layer name on the instance (e.g. 'Content')"),
-			sourceNodeId: z
-				.string()
-				.optional()
-				.describe("Node to clone into the slot (default: clone=true)"),
-			nodeType: z
-				.enum(SLOT_CHILD_NODE_TYPES)
-				.optional()
-				.describe("Create a new node in the slot instead of cloning"),
-			properties: z
-				.record(z.string(), z.union([z.string(), z.number()]))
-				.optional()
-				.describe("Properties for created nodes: name, text, width, height"),
-			clone: z
-				.boolean()
-				.optional()
-				.default(true)
-				.describe("When using sourceNodeId, clone the node (default true). Set false to move."),
-			clearExisting: z
-				.boolean()
-				.optional()
-				.default(false)
-				.describe("Remove existing slot children before appending"),
+			description: `Add content to a slot on a component instance. Clones sourceNodeId into the slot, or creates a new node (nodeType). SLOT content cannot be set via figma_set_instance_properties — use this tool instead. Widgets, stickies, and raw ComponentNodes cannot be appended to slots.${FILE_KEY_DOC}`,
+			inputSchema: z.object({
+				slotId: z
+					.string()
+					.optional()
+					.describe("Direct SlotNode ID (from figma_get_slots)"),
+				instanceId: z
+					.string()
+					.optional()
+					.describe("Instance ID — use with slotName when slotId is unknown"),
+				slotName: z
+					.string()
+					.optional()
+					.describe("Slot layer name on the instance (e.g. 'Content')"),
+				sourceNodeId: z
+					.string()
+					.optional()
+					.describe("Node to clone into the slot (default: clone=true)"),
+				nodeType: z
+					.enum(SLOT_CHILD_NODE_TYPES)
+					.optional()
+					.describe("Create a new node in the slot instead of cloning"),
+				properties: z
+					.record(z.string(), z.union([z.string(), z.number()]))
+					.optional()
+					.describe("Properties for created nodes: name, text, width, height"),
+				clone: z
+					.boolean()
+					.optional()
+					.default(true)
+					.describe(
+						"When using sourceNodeId, clone the node (default true). Set false to move.",
+					),
+				clearExisting: z
+					.boolean()
+					.optional()
+					.default(false)
+					.describe("Remove existing slot children before appending"),
+				fileKey: fileKeySchema,
+			}),
 		},
 		async (args) => {
 			try {
@@ -185,11 +204,14 @@ export function registerSlotTools(
 					throw new Error("Provide slotId OR (instanceId + slotName)");
 				}
 				if (!args.sourceNodeId && !args.nodeType) {
-					throw new Error("Provide sourceNodeId (clone into slot) or nodeType (create new content)");
+					throw new Error(
+						"Provide sourceNodeId (clone into slot) or nodeType (create new content)",
+					);
 				}
 
+				const { fileKey, ...params } = args;
 				const connector = await getDesktopConnector();
-				const result = await connector.appendToSlot(args);
+				const result = await connector.appendToSlot(params, fileKey);
 
 				if (!result.success) {
 					throw new Error(result.error || "Failed to append to slot");
@@ -230,31 +252,34 @@ export function registerSlotTools(
 		},
 	);
 
-	server.tool(
+	server.registerTool(
 		"figma_reset_slot",
-		`Reset a slot on a component instance to its default (empty) state from the main component. Uses SlotNode.resetSlot().`,
 		{
-			slotId: z
-				.string()
-				.optional()
-				.describe("Direct SlotNode ID"),
-			instanceId: z
-				.string()
-				.optional()
-				.describe("Instance ID — use with slotName when slotId is unknown"),
-			slotName: z
-				.string()
-				.optional()
-				.describe("Slot layer name on the instance"),
+			description: `Reset a slot on a component instance to its default (empty) state from the main component. Uses SlotNode.resetSlot().${FILE_KEY_DOC}`,
+			inputSchema: z.object({
+				slotId: z.string().optional().describe("Direct SlotNode ID"),
+				instanceId: z
+					.string()
+					.optional()
+					.describe("Instance ID — use with slotName when slotId is unknown"),
+				slotName: z
+					.string()
+					.optional()
+					.describe("Slot layer name on the instance"),
+				fileKey: fileKeySchema,
+			}),
 		},
-		async ({ slotId, instanceId, slotName }) => {
+		async ({ slotId, instanceId, slotName, fileKey }) => {
 			try {
 				if (!slotId && !(instanceId && slotName)) {
 					throw new Error("Provide slotId OR (instanceId + slotName)");
 				}
 
 				const connector = await getDesktopConnector();
-				const result = await connector.resetSlot({ slotId, instanceId, slotName });
+				const result = await connector.resetSlot(
+					{ slotId, instanceId, slotName },
+					fileKey,
+				);
 
 				if (!result.success) {
 					throw new Error(result.error || "Failed to reset slot");
@@ -288,25 +313,37 @@ export function registerSlotTools(
 		},
 	);
 
-	server.tool(
+	server.registerTool(
 		"figma_add_slot_property",
-		`Manually add a SLOT component property and bind it to an existing frame (alternative to figma_create_slot). The frame must be a direct child of the component, must not use GRID layout, and must not be nested inside another slot. Supports description and preferredValues.`,
 		{
-			nodeId: z.string().describe("COMPONENT or COMPONENT_SET node ID"),
-			propertyName: z.string().describe("Slot property name (e.g. 'Content')"),
-			frameNodeId: z
-				.string()
-				.describe("Frame node ID to bind as the slot content area"),
-			description: z
-				.string()
-				.optional()
-				.describe("Slot property description (SLOT-only)"),
-			preferredValues: z
-				.array(preferredValueSchema)
-				.optional()
-				.describe("Preferred components for slot content (SLOT-only)"),
+			description: `Manually add a SLOT component property and bind it to an existing frame (alternative to figma_create_slot). The frame must be a direct child of the component, must not use GRID layout, and must not be nested inside another slot. Supports description and preferredValues.${FILE_KEY_DOC}`,
+			inputSchema: z.object({
+				nodeId: z.string().describe("COMPONENT or COMPONENT_SET node ID"),
+				propertyName: z
+					.string()
+					.describe("Slot property name (e.g. 'Content')"),
+				frameNodeId: z
+					.string()
+					.describe("Frame node ID to bind as the slot content area"),
+				description: z
+					.string()
+					.optional()
+					.describe("Slot property description (SLOT-only)"),
+				preferredValues: z
+					.array(preferredValueSchema)
+					.optional()
+					.describe("Preferred components for slot content (SLOT-only)"),
+				fileKey: fileKeySchema,
+			}),
 		},
-		async ({ nodeId, propertyName, frameNodeId, description, preferredValues }) => {
+		async ({
+			nodeId,
+			propertyName,
+			frameNodeId,
+			description,
+			preferredValues,
+			fileKey,
+		}) => {
 			try {
 				const connector = await getDesktopConnector();
 				const code = `
@@ -341,7 +378,7 @@ const propKey = component.addComponentProperty(${JSON.stringify(propertyName)}, 
 frame.componentPropertyReferences = Object.assign({}, frame.componentPropertyReferences, { slotContentId: propKey });
 return { propertyKey: propKey, frameId: frame.id, frameName: frame.name };
 `;
-				const result = await connector.executeCodeViaUI(code, 10000);
+				const result = await connector.executeCodeViaUI(code, 10000, fileKey);
 
 				if (!result.success) {
 					throw new Error(result.error || "Failed to add slot property");

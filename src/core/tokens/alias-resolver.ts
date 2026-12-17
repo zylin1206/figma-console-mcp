@@ -38,7 +38,13 @@ export function slugifySetName(name: string): string {
  * each defining `color/primary`), the bare key is NOT indexed — resolving a
  * bare reference to "whichever set was indexed last" is exactly the
  * cross-collection misresolution bug this guards against. Callers that pass
- * a `warnings` array get one warning per ambiguous bare path.
+ * a `warnings` array get one warning per ambiguous bare path. The same rule
+ * applies one level up, per key: when two DIFFERENT collection names slugify
+ * to the same set key (e.g. "Set 一" / "Set 二", or "Brand/Light" /
+ * "Brand Light") and both define the same path, that `<slug>.<path>` key is
+ * not indexed (it would resolve to whichever set was indexed last) and a
+ * warning tells the user to rename. Paths that only one of those
+ * collections defines still resolve under the shared slug.
  */
 export function buildTokenIndex(
   doc: TokenDocument,
@@ -75,30 +81,73 @@ export function buildTokenLookup(
   // barePath → owning entries, used to detect cross-set ambiguity.
   const bareOwners = new Map<string, TokenLookupEntry[]>();
 
+  // Two DIFFERENT collection names can slugify to the same set key ("Set 一"
+  // and "Set 二" → "set"; "Brand/Light" and "Brand Light" → "brand-light").
+  // Collisions are detected PER KEY: a `<slug>.<path>` is only ambiguous when
+  // two different collections both define that path. Keeping whichever set
+  // was indexed last would reintroduce the misresolution the bare-path guard
+  // below exists to prevent, so a clashing key is dropped and warned about.
+  // Keys under a shared slug that only one collection defines still resolve.
+  const qualifiedOwners = new Map<string, TokenLookupEntry[]>();
   for (const set of doc.sets) {
     const setKey = slugifySetName(set.name);
     for (const token of set.tokens) {
       const bare = token.path.join(".");
-      index.set(`${setKey}.${bare}`, { setName: set.name, token });
+      const entry = { setName: set.name, token };
+      const key = `${setKey}.${bare}`;
+      const qualified = qualifiedOwners.get(key) ?? [];
+      qualified.push(entry);
+      qualifiedOwners.set(key, qualified);
       const owners = bareOwners.get(bare) ?? [];
-      owners.push({ setName: set.name, token });
+      owners.push(entry);
       bareOwners.set(bare, owners);
     }
   }
 
-  // Bare-path fallback: only when a path exists in exactly one set, and only
-  // when it doesn't shadow a set-qualified key that's already indexed.
-  for (const [bare, owners] of bareOwners) {
-    if (owners.length === 1) {
-      if (!index.has(bare)) index.set(bare, owners[0]);
-    } else if (warnings) {
+  const clashingKeys = new Set<string>();
+  for (const [key, owners] of qualifiedOwners) {
+    const names = [...new Set(owners.map((o) => o.setName))];
+    if (names.length === 1) {
+      // Last entry wins, as before, when the same set name repeats.
+      index.set(key, owners[owners.length - 1]);
+      continue;
+    }
+    clashingKeys.add(key);
+    if (warnings) {
+      const slug = slugifySetName(names[0]);
       warnings.push(
-        `Token path "${bare}" exists in multiple collections (${owners
-          .map((o) => `"${o.setName}"`)
-          .join(", ")}) — bare alias references to it are ambiguous and will not resolve. Use a set-qualified reference like {${slugifySetName(owners[0].setName)}.${bare}}.`,
+        `Collections ${names
+          .map((n) => `"${n}"`)
+          .join(", ")} all slugify to "${
+          slug === "" ? "(empty)" : slug
+        }" and each define "${owners[0].token.path.join(".")}" — the alias reference {${key}} is ambiguous and will not resolve. Rename one collection so its slug is unique.`,
       );
     }
   }
+
+  // Bare-path fallback: only when a path exists in exactly one set, and only
+  // when it doesn't shadow a set-qualified key that's already indexed (or
+  // one that was dropped as a clash).
+  for (const [bare, owners] of bareOwners) {
+    if (owners.length === 1) {
+      if (!index.has(bare) && !clashingKeys.has(bare)) {
+        index.set(bare, owners[0]);
+      }
+    } else if (warnings) {
+      // If the suggested set-qualified key is itself a clash, suggesting it
+      // would be no better than the bare reference.
+      const suggestedKey = `${slugifySetName(owners[0].setName)}.${bare}`;
+      const suggestion = clashingKeys.has(suggestedKey)
+        ? "Rename the collections so their names slugify differently."
+        : `Use a set-qualified reference like {${suggestedKey}}.`;
+      warnings.push(
+        `Token path "${bare}" exists in multiple collections (${owners
+          .map((o) => `"${o.setName}"`)
+          .join(", ")}) — bare alias references to it are ambiguous and will not resolve. ${suggestion}`,
+      );
+    }
+  }
+
 
   return index;
 }
@@ -117,7 +166,7 @@ export function referenceTargetPath(
   reference: string,
   index: Map<string, Token>,
 ): string[] {
-  const bare = reference.replace(/^\{|\}$/g, "");
+  const bare = bareReference(reference);
   const target = index.get(bare);
   if (target) return target.path;
   return bare.split(".");
@@ -134,7 +183,7 @@ export function resolveReference(
   seen: Set<string> = new Set(),
 ): TokenValue {
   // Strip the curly braces if present: "{color.primary}" → "color.primary"
-  const path = reference.replace(/^\{|\}$/g, "");
+  const path = bareReference(reference);
 
   if (seen.has(path)) {
     throw new Error(
@@ -173,6 +222,68 @@ export function resolveReference(
 }
 
 /**
+ * The mode an alias resolves to in its target's collection, given the mode
+ * it's reached from: the same name (ignoring case for a library collection)
+ * if the target has a value there, else the collection's first (default)
+ * mode, or the first mode with a value when that one has none (a merged or
+ * hand-edited token file; Figma variables have every mode). One rule for the
+ * converter's composed colors and the library values written in place, so
+ * both read a chain the same way.
+ */
+export function pickAliasMode(
+  targetModes: readonly string[],
+  from: string | undefined,
+  ignoreCase: boolean,
+  has: (mode: string) => boolean,
+): string | undefined {
+  if (from !== undefined) {
+    const exact = targetModes.find((m) => m === from);
+    if (exact !== undefined && has(exact)) return exact;
+    if (exact === undefined && ignoreCase) {
+      const lower = from.toLowerCase();
+      const loose = targetModes.find((m) => m.toLowerCase() === lower);
+      if (loose !== undefined && has(loose)) return loose;
+    }
+  }
+  if (targetModes.length === 0 || has(targetModes[0])) return targetModes[0];
+  return targetModes.find(has) ?? targetModes[0];
+}
+
+/** A reference without its braces: "{color.bg}" → "color.bg". */
+export function bareReference(reference: string): string {
+  return reference.replace(/^\{|\}$/g, "");
+}
+
+/**
+ * The mode a single-value format writes for a set: the first mode named
+ * default, light or value (ignoring case), else the first mode.
+ */
+export function pickPrimaryMode(modes: string[]): string {
+  return modes.find((m) => /^(default|light|value)$/i.test(m)) ?? modes[0];
+}
+
+/**
+ * The library variable ID in an opaque reference (`{__library:<id>}`), or
+ * "unknown" for `{unknown}`; null if the reference isn't opaque.
+ */
+export function opaqueLibraryId(reference: string | undefined): string | null {
+  if (!isOpaqueLibraryRef(reference)) return null;
+  const bare = bareReference(reference!);
+  // "{__library:}" (no ID) is a library reference nothing can name: "unknown".
+  return bare === "unknown" ? "unknown" : bare.slice("__library:".length) || "unknown";
+}
+
+/**
+ * The opaque forms a reference takes when its target is a library variable
+ * that wasn't read: `{__library:<variableId>}`, or `{unknown}` without an ID.
+ */
+export function isOpaqueLibraryRef(reference: string | undefined): boolean {
+  if (!reference) return false;
+  const bare = bareReference(reference);
+  return bare.startsWith("__library:") || bare === "unknown";
+}
+
+/**
  * Resolve an alias chain to its final literal value, walking through
  * intermediate alias hops. Returns the final TokenValue (with `literal` set
  * if resolution succeeded) or `null` if the chain ends at a cross-library
@@ -194,8 +305,7 @@ export function resolveAliasChain(
   if (!value.reference) return value;
 
   // Cross-library aliases are not resolvable — formatters should skip with a comment.
-  const bare = value.reference.replace(/^\{|\}$/g, "");
-  if (bare.startsWith("__library:") || bare === "unknown") return null;
+  if (isOpaqueLibraryRef(value.reference)) return null;
 
   try {
     const resolved = resolveReference(value.reference, mode, index);
